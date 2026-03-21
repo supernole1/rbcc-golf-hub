@@ -1,0 +1,662 @@
+{% extends "base.html" %}
+
+{% block title %}{{ cfg.name }} — RBCC Golf Hub{% endblock %}
+
+{% block content %}
+<!-- Breadcrumb -->
+<nav aria-label="breadcrumb" class="mb-2">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">Home</a></li>
+    <li class="breadcrumb-item"><a href="{{ url_for('tournament_list') }}">Tournaments</a></li>
+    <li class="breadcrumb-item active" aria-current="page">{{ cfg.name }}</li>
+  </ol>
+</nav>
+
+<!-- Tournament header -->
+<div class="d-flex flex-wrap align-items-center justify-content-between mb-3 gap-2">
+  <div>
+    <h2 class="fw-bold mb-0">
+      <i class="bi bi-trophy-fill text-gold me-2"></i>{{ cfg.name }}
+    </h2>
+    {% if scraped_at_display %}
+      <small class="text-muted">Data as of {{ scraped_at_display }}</small>
+    {% endif %}
+  </div>
+
+  <div class="d-flex gap-2 flex-wrap">
+    <!-- Status badge -->
+    {{ status | status_badge | safe }}
+
+    <!-- Refresh / Scrape button -->
+    <form method="POST"
+          action="{{ url_for('tournament_scrape', slug=cfg.slug) }}"
+          class="d-inline"
+          onsubmit="return startScrape(this);">
+      <button type="submit" class="btn btn-outline-golf btn-sm" id="scrape-btn">
+        <i class="bi bi-arrow-clockwise me-1"></i>
+        {% if status == 'not_scraped' %}Scrape Data from GolfGenius{% else %}Refresh Data{% endif %}
+      </button>
+    </form>
+
+    {% if cfg.archive_url %}
+      <a href="{{ cfg.archive_url }}" target="_blank" rel="noopener"
+         class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-box-arrow-up-right me-1"></i>GolfGenius
+      </a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ===================================================================
+     STATE: not_scraped
+     =================================================================== -->
+{% if status == 'not_scraped' %}
+<div class="row justify-content-center mt-4">
+  <div class="col-12 col-md-6">
+    <div class="card text-center shadow-sm">
+      <div class="card-body py-5">
+        <i class="bi bi-cloud-slash display-4 text-muted mb-3 d-block"></i>
+        <h4 class="fw-bold">No Data Yet</h4>
+        <p class="text-muted mb-4">
+          Tournament data has not been scraped from GolfGenius.
+          Click the button below to fetch the latest information.
+        </p>
+        <div class="mb-3">
+          {% for r in cfg.rounds %}
+            <span class="badge bg-light text-dark border me-1">{{ r.label }}: {{ r.description }}</span>
+          {% endfor %}
+        </div>
+        <form method="POST"
+              action="{{ url_for('tournament_scrape', slug=cfg.slug) }}"
+              onsubmit="return startScrape(this);">
+          <button type="submit" class="btn btn-golf px-5" id="scrape-btn">
+            <i class="bi bi-cloud-download-fill me-2"></i>Scrape Data from GolfGenius
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================================================================
+     STATE: pre_tournament
+     =================================================================== -->
+{% elif status == 'pre_tournament' %}
+<div class="alert alert-warning d-flex align-items-center gap-2" role="alert">
+  <i class="bi bi-clock-history flex-shrink-0"></i>
+  <span>
+    Tournament has not started yet. Scores will appear here once Round 1 begins.
+    <strong>Refresh Data</strong> to check for updates.
+  </span>
+</div>
+
+{% if tee_sheet %}
+<!-- Tee Sheet tabs for pre-tournament -->
+<ul class="nav nav-tabs mb-3" id="preTabs" role="tablist">
+  {% for rnd in tee_sheet %}
+  <li class="nav-item" role="presentation">
+    <button class="nav-link {% if loop.first %}active{% endif %}"
+            data-bs-toggle="tab" data-bs-target="#pre-{{ rnd.key }}"
+            type="button" role="tab">
+      <i class="bi bi-calendar-event me-1"></i>{{ rnd.key }} Tee Sheet
+      <span class="badge bg-secondary ms-1">{{ rnd.total_foursomes }} groups</span>
+    </button>
+  </li>
+  {% endfor %}
+</ul>
+<div class="tab-content">
+  {% for rnd in tee_sheet %}
+  <div class="tab-pane fade {% if loop.first %}show active{% endif %}" id="pre-{{ rnd.key }}">
+    <p class="text-muted small mb-3">{{ rnd.label }}</p>
+    {% for flight in rnd.flights %}
+    <div class="mb-4">
+      <h6 class="fw-bold">
+        <span class="badge bg-{{ flight.bs_class }} text-{{ flight.text_class }} me-2">
+          {{ flight.name }}
+        </span>
+        Flight — {{ flight.foursomes | length }} groups
+      </h6>
+      <div class="row g-2">
+        {% for fs in flight.foursomes %}
+        <div class="col-12 col-md-6 col-lg-4">
+          <div class="card shadow-sm h-100">
+            {% if fs.time %}
+            <div class="card-header py-1 px-2 small fw-semibold text-muted">
+              <i class="bi bi-clock me-1"></i>{{ fs.time }}
+            </div>
+            {% endif %}
+            <div class="card-body p-2">
+              {% for team in fs.teams %}
+              <div class="{% if not loop.last %}border-bottom pb-1 mb-1{% endif %}">
+                <div class="d-flex align-items-center gap-1 flex-wrap">
+                  <span class="badge bg-{{ flight.bs_class }} text-{{ flight.text_class }} small">
+                    Team {{ 'A' if loop.index0 == 0 else 'B' }}
+                  </span>
+                  {% for player in team.players %}
+                    <span class="small">{{ player }}{% if not loop.last %} &amp; {% endif %}</span>
+                  {% endfor %}
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{% elif data and data.teams %}
+<div class="card shadow-sm mt-3">
+  <div class="card-header fw-semibold">
+    <i class="bi bi-people-fill me-1"></i>Team Roster
+    <span class="badge bg-secondary ms-2">{{ data.teams | length }} teams</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-striped table-hover mb-0">
+        <thead class="table-dark">
+          <tr><th>#</th><th>Team</th><th>Players</th></tr>
+        </thead>
+        <tbody>
+          {% for team in data.teams %}
+          <tr>
+            <td class="text-muted">{{ loop.index }}</td>
+            <td class="fw-semibold">{{ team.team_name }}</td>
+            <td>
+              {% for p in team.players %}
+                <span class="badge bg-light text-dark border">{{ p.name }}</span>
+              {% endfor %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card shadow-sm mt-3">
+  <div class="card-body text-center text-muted py-4">
+    <i class="bi bi-people display-6 mb-2 d-block"></i>
+    Roster data not yet available. Scrape to check.
+  </div>
+</div>
+{% endif %}
+
+<!-- ===================================================================
+     STATE: in_progress or complete
+     =================================================================== -->
+{% else %}
+
+<!-- Determine which rounds have data -->
+{% set has_r1 = leaderboard | selectattr('r1_net') | list | length > 0 %}
+{% set has_r2 = leaderboard | selectattr('r2_net') | list | length > 0 %}
+{% set has_hole_r1 = hole_avgs_r1 | length > 0 %}
+{% set has_hole_r2 = hole_avgs_r2 | length > 0 %}
+
+<!-- Tab navigation -->
+<ul class="nav nav-tabs mb-3" id="dashTabs" role="tablist">
+  <li class="nav-item" role="presentation">
+    <button class="nav-link active" id="tab-leaderboard"
+            data-bs-toggle="tab" data-bs-target="#pane-leaderboard"
+            type="button" role="tab">
+      <i class="bi bi-list-ol me-1"></i>Leaderboard
+    </button>
+  </li>
+
+  {% for r in cfg.rounds %}
+  <li class="nav-item" role="presentation">
+    <button class="nav-link" id="tab-{{ r.label | lower }}"
+            data-bs-toggle="tab" data-bs-target="#pane-{{ r.label | lower }}"
+            type="button" role="tab">
+      <i class="bi bi-flag me-1"></i>{{ r.label }} — {{ r.description }}
+    </button>
+  </li>
+  {% endfor %}
+
+  {% if has_hole_r1 or has_hole_r2 %}
+  <li class="nav-item" role="presentation">
+    <button class="nav-link" id="tab-holes"
+            data-bs-toggle="tab" data-bs-target="#pane-holes"
+            type="button" role="tab">
+      <i class="bi bi-bar-chart me-1"></i>Hole Analysis
+    </button>
+  </li>
+  {% endif %}
+
+  {% if tee_sheet %}
+  <li class="nav-item" role="presentation">
+    <button class="nav-link" id="tab-teesheet"
+            data-bs-toggle="tab" data-bs-target="#pane-teesheet"
+            type="button" role="tab">
+      <i class="bi bi-clock me-1"></i>Tee Sheet
+    </button>
+  </li>
+  {% endif %}
+
+  <li class="nav-item" role="presentation">
+    <button class="nav-link" id="tab-teams"
+            data-bs-toggle="tab" data-bs-target="#pane-teams"
+            type="button" role="tab">
+      <i class="bi bi-people me-1"></i>Teams
+    </button>
+  </li>
+</ul>
+
+<div class="tab-content" id="dashTabsContent">
+
+  <!-- ==================== Leaderboard tab ==================== -->
+  <div class="tab-pane fade show active" id="pane-leaderboard" role="tabpanel">
+    {% if leaderboard %}
+    <div class="table-responsive">
+      <table id="leaderboard-table" class="table table-striped table-hover table-sm align-middle">
+        <thead class="table-dark">
+          <tr>
+            <th>Pos</th>
+            <th>Team</th>
+            {% if has_r1 %}
+              <th class="text-center">R1 Net</th>
+              <th class="text-center">R1 Gross</th>
+            {% endif %}
+            {% if has_r2 %}
+              <th class="text-center">R2 Net</th>
+              <th class="text-center">R2 Gross</th>
+            {% endif %}
+            {% if has_r1 and has_r2 %}
+              <th class="text-center fw-bold">Total Net</th>
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in leaderboard %}
+          <tr>
+            <td class="fw-semibold">{{ row.pos }}</td>
+            <td>
+              <span class="fw-semibold">{{ row.team_name }}</span>
+              <div class="small text-muted">
+                {% for p in row.players %}{{ p.name }}{% if not loop.last %} / {% endif %}{% endfor %}
+              </div>
+            </td>
+            {% if has_r1 %}
+              <td class="text-center {{ row.r1_net | score_class }}">
+                {{ row.r1_net | format_score }}
+              </td>
+              <td class="text-center text-muted small">
+                {{ row.r1_gross if row.r1_gross is not none else '—' }}
+              </td>
+            {% endif %}
+            {% if has_r2 %}
+              <td class="text-center {{ row.r2_net | score_class }}">
+                {{ row.r2_net | format_score }}
+              </td>
+              <td class="text-center text-muted small">
+                {{ row.r2_gross if row.r2_gross is not none else '—' }}
+              </td>
+            {% endif %}
+            {% if has_r1 and has_r2 %}
+              <td class="text-center fw-bold {{ row.total_net | score_class }}">
+                {{ row.total_net | format_score }}
+              </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="alert alert-info">No leaderboard data available yet.</div>
+    {% endif %}
+  </div>
+
+  <!-- ==================== Round tabs ==================== -->
+  {% for r in cfg.rounds %}
+  <div class="tab-pane fade" id="pane-{{ r.label | lower }}" role="tabpanel">
+    <div class="mb-3">
+      <h5 class="fw-semibold">{{ r.label }} — {{ r.description }}</h5>
+      {% if r.format == 'alt_shot' %}
+        <div class="alert alert-info py-2 small mb-3">
+          <i class="bi bi-info-circle me-1"></i>
+          <strong>Alternating Shot:</strong> Players alternate hitting the same ball from tee to hole.
+          Team A tees off on odd holes, Team B on even holes (or per course rules).
+          Net score shown is the team's combined net result.
+        </div>
+      {% elif r.format == 'best_ball' %}
+        <div class="alert alert-info py-2 small mb-3">
+          <i class="bi bi-info-circle me-1"></i>
+          <strong>Two Man Best Ball:</strong> Each player plays their own ball; the lower (better) net score on each hole counts for the team.
+        </div>
+      {% endif %}
+    </div>
+
+    {% set round_label = r.label %}
+    {% set teams_with_round = [] %}
+    {% if data and data.teams %}
+      {% for team in data.teams %}
+        {% if team.rounds and round_label in team.rounds and team.rounds[round_label].get('scores') %}
+          {% set _ = teams_with_round.append(team) %}
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+
+    {% if teams_with_round %}
+    <!-- Hole-by-hole scorecard table -->
+    <div class="table-responsive mb-4">
+      <table class="table table-bordered table-sm scorecard-table">
+        <thead class="table-dark">
+          <tr>
+            <th>Team</th>
+            {% set max_holes = namespace(val=0) %}
+            {% for team in teams_with_round %}
+              {% set holes = team.rounds[round_label].scores | length %}
+              {% if holes > max_holes.val %}{% set max_holes.val = holes %}{% endif %}
+            {% endfor %}
+            {% for h in range(max_holes.val) %}
+              <th class="text-center">{{ h + 1 }}</th>
+            {% endfor %}
+            <th class="text-center fw-bold">Net</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for team in teams_with_round %}
+          <tr>
+            <td class="fw-semibold small">{{ team.team_name }}</td>
+            {% set scores = team.rounds[round_label].scores %}
+            {% for score in scores %}
+              <td class="text-center small {{ score | score_class }}">
+                {{ score if score is not none else '—' }}
+              </td>
+            {% endfor %}
+            <!-- Pad missing holes -->
+            {% for _ in range(max_holes.val - (scores | length)) %}
+              <td class="text-center text-muted">—</td>
+            {% endfor %}
+            <td class="text-center fw-bold {{ team.rounds[round_label].net_total | score_class }}">
+              {{ team.rounds[round_label].net_total | format_score }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="alert alert-secondary">
+      No hole-by-hole data available for {{ r.label }}.
+      {% if has_r1 or has_r2 %}Round totals are shown on the Leaderboard tab.{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  <!-- ==================== Hole Analysis tab ==================== -->
+  {% if has_hole_r1 or has_hole_r2 %}
+  <div class="tab-pane fade" id="pane-holes" role="tabpanel">
+    <h5 class="fw-semibold mb-3">Average Net Score Per Hole</h5>
+    <div class="row g-4">
+      {% if has_hole_r1 %}
+      <div class="col-12 col-lg-6">
+        <div class="card shadow-sm">
+          <div class="card-header fw-semibold">R1 — Avg Net Score by Hole</div>
+          <div class="card-body">
+            <canvas id="chart-r1" height="220"></canvas>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+      {% if has_hole_r2 %}
+      <div class="col-12 col-lg-6">
+        <div class="card shadow-sm">
+          <div class="card-header fw-semibold">R2 — Avg Net Score by Hole</div>
+          <div class="card-body">
+            <canvas id="chart-r2" height="220"></canvas>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ==================== Teams tab ==================== -->
+  <div class="tab-pane fade" id="pane-teams" role="tabpanel">
+    {% if data and data.teams %}
+    <div class="row g-3">
+      {% for team in data.teams %}
+      <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+        <div class="card h-100 shadow-sm">
+          <div class="card-header fw-semibold small text-truncate">
+            <i class="bi bi-people-fill me-1 text-gold"></i>
+            {{ team.team_name }}
+          </div>
+          <div class="card-body p-2">
+            {% for p in team.players %}
+            <div class="d-flex justify-content-between align-items-center py-1 border-bottom last-no-border">
+              <div>
+                <span class="badge bg-golf me-1">{{ p.role }}</span>
+                <span class="small">{{ p.name }}</span>
+              </div>
+              {% if p.handicap is not none %}
+                <span class="badge bg-light text-dark border small">HCP {{ p.handicap }}</span>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+          {% if team.rounds %}
+          <div class="card-footer bg-transparent small text-muted p-2">
+            {% for rlabel, rdata in team.rounds.items() %}
+              {% if rlabel != 'total_net' %}
+                <span class="me-2">
+                  {{ rlabel }}:
+                  <strong class="{{ rdata.net_total | score_class }}">
+                    {{ rdata.net_total | format_score }}
+                  </strong>
+                </span>
+              {% endif %}
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="alert alert-info">No team data available.</div>
+    {% endif %}
+  </div>
+
+  <!-- ==================== Tee Sheet tab ==================== -->
+  {% if tee_sheet %}
+  <div class="tab-pane fade" id="pane-teesheet" role="tabpanel">
+    <ul class="nav nav-pills mb-3" id="teesheet-rounds" role="tablist">
+      {% for rnd in tee_sheet %}
+      <li class="nav-item" role="presentation">
+        <button class="nav-link {% if loop.first %}active{% endif %}"
+                data-bs-toggle="pill" data-bs-target="#ts-{{ rnd.key }}"
+                type="button" role="tab">
+          {{ rnd.key }} — {{ rnd.label }}
+        </button>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="tab-content">
+      {% for rnd in tee_sheet %}
+      <div class="tab-pane fade {% if loop.first %}show active{% endif %}" id="ts-{{ rnd.key }}">
+        {% for flight in rnd.flights %}
+        <div class="mb-4">
+          <h6 class="fw-bold mb-2">
+            <span class="badge bg-{{ flight.bs_class }} text-{{ flight.text_class }} me-2">
+              {{ flight.name }}
+            </span>
+            Flight — {{ flight.foursomes | length }} groups
+          </h6>
+          <div class="row g-2">
+            {% for fs in flight.foursomes %}
+            <div class="col-12 col-md-6 col-lg-4">
+              <div class="card shadow-sm h-100">
+                {% if fs.time %}
+                <div class="card-header py-1 px-2 small fw-semibold text-muted">
+                  <i class="bi bi-clock me-1"></i>{{ fs.time }}
+                </div>
+                {% endif %}
+                <div class="card-body p-2">
+                  {% for team in fs.teams %}
+                  <div class="{% if not loop.last %}border-bottom pb-1 mb-1{% endif %}">
+                    <div class="d-flex align-items-center gap-1 flex-wrap">
+                      <span class="badge bg-{{ flight.bs_class }} text-{{ flight.text_class }} small">
+                        Team {{ 'A' if loop.index0 == 0 else 'B' }}
+                      </span>
+                      {% for player in team.players %}
+                        <span class="small">{{ player }}{% if not loop.last %} &amp; {% endif %}</span>
+                      {% endfor %}
+                    </div>
+                  </div>
+                  {% endfor %}
+                </div>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+</div> <!-- end tab-content -->
+{% endif %}
+{% endblock %}
+
+
+{% block extra_scripts %}
+<script>
+  // Initialize DataTables for the leaderboard
+  document.addEventListener('DOMContentLoaded', function () {
+    if (document.getElementById('leaderboard-table')) {
+      $('#leaderboard-table').DataTable({
+        paging: false,
+        info: false,
+        searching: false,
+        order: [],  // preserve server-side sort order
+        columnDefs: [{ orderable: true, targets: '_all' }],
+      });
+    }
+  });
+
+  // Scrape button spinner
+  function startScrape(form) {
+    var btn = document.getElementById('scrape-btn');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Scraping GolfGenius...';
+    }
+    return true;
+  }
+
+  // Chart.js — Hole Analysis
+  {% if hole_avgs_r1 %}
+  (function() {
+    var labels = {{ range(1, hole_avgs_r1 | length + 1) | list | tojson }};
+    var data = {{ hole_avgs_r1 | tojson }};
+    var colors = data.map(function(v) {
+      if (v === null) return '#adb5bd';
+      if (v < 0) return '#198754';
+      if (v > 0) return '#dc3545';
+      return '#212529';
+    });
+    var ctx = document.getElementById('chart-r1');
+    if (ctx) {
+      new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: labels.map(function(l) { return 'Hole ' + l; }),
+          datasets: [{
+            label: 'Avg Net Score',
+            data: data,
+            backgroundColor: colors,
+            borderRadius: 4,
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: function(ctx) {
+                  var v = ctx.parsed.y;
+                  if (v === null) return 'No data';
+                  return 'Avg: ' + (v >= 0 ? '+' : '') + v;
+                }
+              }
+            }
+          },
+          scales: {
+            y: {
+              title: { display: true, text: 'Net Score (vs Par)' },
+              ticks: {
+                callback: function(v) { return v >= 0 ? '+' + v : v; }
+              }
+            }
+          }
+        }
+      });
+    }
+  })();
+  {% endif %}
+
+  {% if hole_avgs_r2 %}
+  (function() {
+    var labels = {{ range(1, hole_avgs_r2 | length + 1) | list | tojson }};
+    var data = {{ hole_avgs_r2 | tojson }};
+    var colors = data.map(function(v) {
+      if (v === null) return '#adb5bd';
+      if (v < 0) return '#198754';
+      if (v > 0) return '#dc3545';
+      return '#212529';
+    });
+    var ctx = document.getElementById('chart-r2');
+    if (ctx) {
+      new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: labels.map(function(l) { return 'Hole ' + l; }),
+          datasets: [{
+            label: 'Avg Net Score',
+            data: data,
+            backgroundColor: colors,
+            borderRadius: 4,
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: function(ctx) {
+                  var v = ctx.parsed.y;
+                  if (v === null) return 'No data';
+                  return 'Avg: ' + (v >= 0 ? '+' : '') + v;
+                }
+              }
+            }
+          },
+          scales: {
+            y: {
+              title: { display: true, text: 'Net Score (vs Par)' },
+              ticks: {
+                callback: function(v) { return v >= 0 ? '+' + v : v; }
+              }
+            }
+          }
+        }
+      });
+    }
+  })();
+  {% endif %}
+</script>
+{% endblock %}

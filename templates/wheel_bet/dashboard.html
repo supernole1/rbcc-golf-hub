@@ -1,0 +1,1345 @@
+{% extends "base.html" %}
+
+{% block title %}Wheel Bet Dashboard — RBCC Golf Hub{% endblock %}
+
+{% block extra_head %}
+<style>
+  /* ── Screen styles ── */
+  .pos  { color: #198754; font-weight: 600; }
+  .neg  { color: #dc3545; font-weight: 600; }
+  .zero { color: #6c757d; }
+  tr.team-a td { background: #d1e7dd; }
+  tr.team-b td { background: #cfe2ff; }
+  tr.team-c td { background: #ffe8cc; }
+  tr.team-d td { background: #ead5f5; }
+  .player-table-wrap { max-height: 360px; overflow-y: auto; }
+  .match-row td { font-size: .85rem; }
+  .team-a-bg { background: #d1e7dd; }
+  .team-b-bg { background: #cfe2ff; }
+  .team-c-bg { background: #ffe8cc; }
+  .team-d-bg { background: #ead5f5; }
+  .pc-link { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .pc-link:hover { text-decoration: underline; }
+
+  /* ── Print: shared ── */
+  #scorecard-print  { display: none; }
+  #panels-print     { display: none; }
+
+  /* ── Scorecard print styles ── */
+  .sc-table { width: 100%; border-collapse: collapse; font-size: .72rem; margin-bottom: .75rem; }
+  .sc-table th, .sc-table td { border: 1px solid #bbb; padding: 2px 3px; text-align: center; white-space: nowrap; }
+  .sc-name  { text-align: left !important; min-width: 90px; padding-left: 5px !important; }
+  .sc-sub   { font-weight: 700; background: #e9ecef; }
+  .sc-best  { background: #b6efcc; font-weight: 700; }
+  .sc-bb-row td { background: #e8f5e9; font-style: italic; }
+  .sc-team-hdr-a td { background: #198754; color: #fff; font-weight: 700; font-size: .78rem; }
+  .sc-team-hdr-b td { background: #0d6efd; color: #fff; font-weight: 700; font-size: .78rem; }
+  .sc-team-hdr-c td { background: #fd7e14; color: #fff; font-weight: 700; font-size: .78rem; }
+  .sc-team-hdr-d td { background: #6f42c1; color: #fff; font-weight: 700; font-size: .78rem; }
+  .sc-match-hdr td  { background: #343a40; color: #fff; font-weight: 700; font-size: .78rem; }
+  .sc-match-w { background: #d1e7dd; color: #198754; font-weight: 700; }
+  .sc-match-l { background: #f8d7da; color: #dc3545; font-weight: 700; }
+  .sc-match-h { color: #6c757d; }
+  .sc-pos { color: #198754; font-weight: 700; }
+  .sc-neg { color: #dc3545; font-weight: 700; }
+
+  /* ── Match panels print styles ── */
+  .panels-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+    width: 100%;
+  }
+  .panel-card {
+    border: 1.5px solid #444;
+    border-radius: 3px;
+    overflow: hidden;
+    break-inside: avoid;
+    display: flex;
+    flex-direction: column;
+    font-size: 7pt;
+  }
+  .panel-hdr {
+    background: #1a5e32;
+    color: #fff;
+    font-weight: 700;
+    font-size: 7.5pt;
+    padding: 3px 6px;
+    text-align: center;
+    letter-spacing: .02em;
+  }
+  .panel-teams {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1.5px solid #444;
+  }
+  .panel-team { padding: 3px 5px; }
+  .panel-team + .panel-team { border-left: 1px solid #bbb; }
+  .panel-team-label {
+    font-weight: 700;
+    font-size: 7.5pt;
+    padding: 1px 0 2px;
+    border-bottom: 1px solid #ccc;
+    margin-bottom: 2px;
+  }
+  .panel-player {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    line-height: 1.35;
+  }
+  .panel-player-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 80px; }
+  .panel-divider { border-top: 1px solid #aaa; margin: 2px 0 1px; }
+  .panel-total { display: flex; justify-content: space-between; font-weight: 700; font-size: 7pt; }
+  .panel-bets {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 6.5pt;
+    flex: 1;
+  }
+  .panel-bets th {
+    background: #343a40;
+    color: #fff;
+    text-align: center;
+    padding: 2px 2px;
+    font-size: 6.5pt;
+    font-weight: 600;
+  }
+  .panel-bets th:first-child { text-align: left; padding-left: 4px; }
+  .panel-bets td { padding: 1px 2px; border-bottom: 1px solid #eee; }
+  .panel-bets td:first-child {
+    text-align: left;
+    padding-left: 4px;
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .panel-bets td:not(:first-child) { text-align: center; }
+  .panel-bets tr.panel-team-row td { background: #e8f0e8; font-weight: 600; }
+  .panel-bets tfoot td {
+    font-weight: 700;
+    border-top: 1.5px solid #444;
+    background: #e9ecef;
+    padding: 2px;
+  }
+  .panel-bets tfoot td:first-child { text-align: left; padding-left: 4px; }
+  .panel-ppos { color: #198754; font-weight: 700; }
+  .panel-pneg { color: #dc3545; font-weight: 700; }
+  .panel-pzero { color: #6c757d; }
+
+  /* ── @media print ── */
+  @media print {
+    .no-print { display: none !important; }
+
+    /* Scorecard mode */
+    body[data-pm="sc"] #scorecard-print { display: block !important; }
+    body[data-pm="sc"] #panels-print    { display: none  !important; }
+    body[data-pm="sc"] .no-print        { display: none  !important; }
+
+    /* Panels mode */
+    body[data-pm="panels"] #panels-print    { display: block !important; }
+    body[data-pm="panels"] #scorecard-print { display: none  !important; }
+    body[data-pm="panels"] .no-print        { display: none  !important; }
+
+    body { background: white !important; }
+    @page { size: landscape; margin: .35in; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+
+<div class="container-xl py-0 no-print">
+
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <h4 class="mb-0 fw-bold">⛳ Wheel Bets</h4>
+      <p class="mb-0 text-muted small">{{ round_label }} &nbsp;·&nbsp; {{ mode | capitalize }} &nbsp;·&nbsp; ${{ "%.2f"|format(dollars) }}/hole</p>
+    </div>
+    <a href="{{ url_for('wb_index') }}" class="btn btn-sm btn-outline-secondary">← Home</a>
+  </div>
+
+  {% if error %}
+  <div class="alert alert-danger">{{ error }}</div>
+  {% endif %}
+
+  <form method="POST" action="{{ url_for('wb_dashboard', round_value=round_value) }}" id="mainForm">
+    <input type="hidden" name="mode"      id="modeHidden"     value="{{ mode }}" />
+    <input type="hidden" name="team_size" id="teamSizeHidden" value="{{ team_size }}" />
+    <div class="row g-4 align-items-start">
+
+      <!-- ── Left: Team Picker ─────────────────────────────────────────── -->
+      <div class="col-lg-4">
+        <div class="card">
+          <div class="card-header fw-semibold">Pick Your Teams</div>
+          <div class="card-body d-flex flex-column gap-3">
+
+            <!-- Mode + dollars -->
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+              <div class="btn-group btn-group-sm">
+                <button type="button" onclick="setMode('net')"
+                        class="btn {% if mode=='net' %}btn-success text-white{% else %}btn-outline-secondary bg-white{% endif %}" id="btnNet">Net</button>
+                <button type="button" onclick="setMode('gross')"
+                        class="btn {% if mode=='gross' %}btn-success text-white{% else %}btn-outline-secondary bg-white{% endif %}" id="btnGross">Gross</button>
+              </div>
+              <div class="d-flex gap-1 align-items-center">
+                <label class="small mb-0 text-nowrap">$/hole:</label>
+                <input type="number" name="dollars" value="{{ dollars }}" min="0.25" step="0.25"
+                       class="form-control form-control-sm" style="width:90px" />
+              </div>
+            </div>
+
+            <!-- Step 1: form all balanced teams from full field -->
+            <div class="d-flex gap-2 align-items-center">
+              <div class="btn-group btn-group-sm flex-shrink-0">
+                <button type="button" class="btn btn-secondary text-white" id="fixedBtn"   onclick="setShuffleMode(false)">Fixed</button>
+                <button type="button" class="btn btn-outline-secondary"    id="shuffleBtn" onclick="setShuffleMode(true)">Shuffled</button>
+              </div>
+              <button type="button" class="btn btn-warning fw-bold flex-grow-1" onclick="formAndShowTeams()">🎲 Form All Balanced Teams</button>
+            </div>
+
+            <!-- Excluded players notice -->
+            <div id="excluded-notice" class="d-none alert alert-warning py-1 px-2 small mb-0"></div>
+
+            <!-- Step 2: pick which teams enter the bet -->
+            <div id="all-teams-section" class="d-none">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="small fw-semibold text-muted">Click teams to enter in bet:</span>
+                <div class="btn-group btn-group-sm">
+                  <button type="button" class="btn btn-outline-secondary" id="nBtn2" onclick="setNTeams(2)">2</button>
+                  <button type="button" class="btn btn-outline-secondary" id="nBtn3" onclick="setNTeams(3)">3</button>
+                  <button type="button" class="btn btn-outline-secondary" id="nBtn4" onclick="setNTeams(4)">4</button>
+                </div>
+              </div>
+              <button type="button" class="btn btn-outline-secondary btn-sm w-100 mb-1" onclick="randomizeBetSelection()">↺ Randomize Bet Selection</button>
+              <div id="pool-stats" class="small text-muted mb-2"></div>
+              <div id="formed-teams-list" style="max-height:320px;overflow-y:auto"></div>
+            </div>
+
+            <!-- Selected teams preview -->
+            <div id="team-cards"></div>
+
+            <!-- Run Bets -->
+            <button type="submit" class="btn btn-success fw-semibold w-100" id="submitBtn">Run Bets</button>
+
+            <!-- Clear buttons + count -->
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+              <button type="button" class="btn btn-sm btn-outline-success"   onclick="clearTeam('a')">Clear A</button>
+              <button type="button" class="btn btn-sm btn-outline-primary"   onclick="clearTeam('b')">Clear B</button>
+              <button type="button" class="btn btn-sm btn-outline-warning"   onclick="clearTeam('c')">Clear C</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearTeam('d')">Clear D</button>
+            </div>
+            <div id="sel-count" class="text-muted small"></div>
+
+            <!-- Manual player selection (collapsed) -->
+            <details>
+              <summary class="small text-muted fw-semibold" style="cursor:pointer">▸ Manual player selection</summary>
+              <div class="player-table-wrap mt-2">
+                <table class="table table-sm table-borderless mb-0" style="font-size:.82rem; width:auto">
+                  <thead>
+                    <tr>
+                      <th class="text-success   text-center px-1" style="width:2rem">A</th>
+                      <th class="text-primary   text-center px-1" style="width:2rem">B</th>
+                      <th>Player</th>
+                      <th class="text-warning   text-center px-1" style="width:2rem">C</th>
+                      <th class="text-secondary text-center px-1" style="width:2rem">D</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for p in all_players_hcp %}
+                    <tr class="player-row" data-name="{{ p.name }}" data-handicap="{{ p.handicap }}">
+                      <td class="text-center p-0"><input class="form-check-input team-a-cb" type="checkbox" name="team_a" value="{{ p.name }}" {% if p.name in team_a %}checked{% endif %} /></td>
+                      <td class="text-center p-0"><input class="form-check-input team-b-cb" type="checkbox" name="team_b" value="{{ p.name }}" {% if p.name in team_b %}checked{% endif %} /></td>
+                      <td class="py-0 px-1">{{ p.name }} <span class="text-muted" style="font-size:.75rem">({{ p.handicap }})</span></td>
+                      <td class="text-center p-0"><input class="form-check-input team-c-cb" type="checkbox" name="team_c" value="{{ p.name }}" {% if p.name in team_c %}checked{% endif %} /></td>
+                      <td class="text-center p-0"><input class="form-check-input team-d-cb" type="checkbox" name="team_d" value="{{ p.name }}" {% if p.name in team_d %}checked{% endif %} /></td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Right: Results ────────────────────────────────────────────── -->
+      <div class="col-lg-8">
+        {% if result %}
+
+        <!-- Print buttons -->
+        <div class="d-flex gap-2 justify-content-end mb-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" onclick="printMode('panels')">🖨 Print Match Panels</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" onclick="printMode('sc')">🖨 Print Scorecard</button>
+        </div>
+
+        <!-- Per-team earnings summary -->
+        <div class="card mb-3">
+          <div class="card-header fw-semibold">
+            Results ({{ mode | capitalize }})
+            {% for lbl, team in result.active_teams %}&nbsp;·&nbsp;
+              <span class="badge" style="background:{{ {'A':'#198754','B':'#0d6efd','C':'#fd7e14','D':'#6f42c1'}[lbl] }}">Team {{ lbl }}</span>
+            {% endfor %}
+          </div>
+          <div class="card-body">
+            <div class="row g-2">
+              {% set team_styles = {'A': ('team-a-bg','text-success'), 'B': ('team-b-bg','text-primary'), 'C': ('team-c-bg','text-warning'), 'D': ('team-d-bg','text-secondary')} %}
+              {% for lbl, team in result.active_teams %}
+              {% set bg, tc = team_styles[lbl] %}
+              <div class="col">
+                <div class="p-3 rounded {{ bg }}">
+                  <div class="fw-semibold {{ tc }} mb-2">Team {{ lbl }}</div>
+                  {% for name in team %}
+                  {% set amt = result.player_totals[name] %}
+                  <div class="d-flex justify-content-between">
+                    <span class="small pc-link" data-player="{{ name | e }}">{{ name }}</span>
+                    <span class="fw-bold small {% if amt >= 0 %}pos{% else %}neg{% endif %}">
+                      {{ "+" if amt >= 0 else "" }}${{ "%.2f"|format(amt) }}
+                    </span>
+                  </div>
+                  {% endfor %}
+                  <hr class="my-1" />
+                  {% set t_sum = namespace(v=0) %}
+                  {% for name in team %}{% set t_sum.v = t_sum.v + result.player_totals[name] %}{% endfor %}
+                  <div class="d-flex justify-content-between small text-muted">
+                    <span>Team total</span>
+                    <span class="fw-bold {% if t_sum.v >= 0 %}pos{% else %}neg{% endif %}">
+                      {{ "+" if t_sum.v >= 0 else "" }}${{ "%.2f"|format(t_sum.v) }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <!-- Per-matchup bet tables -->
+        {% for mu in result.matchups %}
+        <div class="card {% if not loop.last %}mb-3{% endif %}">
+          <div class="card-header fw-semibold">
+            {{ mu.label }}
+            <span class="{% if mu.team_a_total >= 0 %}pos{% else %}neg{% endif %} ms-2">
+              {{ mu.team_a_name }}: {{ "+" if mu.team_a_total >= 0 else "" }}${{ "%.2f"|format(mu.team_a_total) }}
+            </span>
+            <span class="text-muted mx-1">/</span>
+            <span class="{% if mu.team_b_total >= 0 %}pos{% else %}neg{% endif %}">
+              {{ mu.team_b_name }}: {{ "+" if mu.team_b_total >= 0 else "" }}${{ "%.2f"|format(mu.team_b_total) }}
+            </span>
+          </div>
+          <div class="card-body p-0">
+            <table class="table table-sm table-hover mb-0 match-row">
+              <thead class="table-dark">
+                <tr>
+                  <th>Match</th>
+                  <th class="text-center">Won</th>
+                  <th class="text-center">Halved</th>
+                  <th class="text-center">Lost</th>
+                  <th class="text-end">$ Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for m in mu.matches %}
+                {% set last = loop.last %}
+                <tr {% if last %}class="table-secondary fw-semibold"{% endif %}>
+                  <td>{{ m.label }}{% if last %} <span class="badge bg-secondary ms-1">team</span>{% endif %}</td>
+                  <td class="text-center">{{ m.holes_won_1 }}</td>
+                  <td class="text-center text-muted">{{ m.holes_halved }}</td>
+                  <td class="text-center">{{ m.holes_won_2 }}</td>
+                  <td class="text-end {% if m.dollars_1 > 0 %}pos{% elif m.dollars_1 < 0 %}neg{% else %}zero{% endif %}">
+                    {{ "+" if m.dollars_1 >= 0 else "" }}${{ "%.2f"|format(m.dollars_1) }}
+                    <span class="text-muted small">/ {{ "+" if m.dollars_2 >= 0 else "" }}${{ "%.2f"|format(m.dollars_2) }}</span>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+              <tfoot class="table-light fw-bold">
+                <tr>
+                  <td colspan="4">Total ({{ mu.matches | length }} bets)</td>
+                  <td class="text-end {% if mu.team_a_total >= 0 %}pos{% else %}neg{% endif %}">
+                    {{ "+" if mu.team_a_total >= 0 else "" }}${{ "%.2f"|format(mu.team_a_total) }}
+                    <span class="text-muted small">/ {{ "+" if mu.team_b_total >= 0 else "" }}${{ "%.2f"|format(mu.team_b_total) }}</span>
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+        {% endfor %}
+
+        {% else %}
+        <div class="d-flex align-items-center justify-content-center text-muted" style="min-height:200px">
+          <div class="text-center">
+            <div class="fs-1">⛳</div>
+            <div>Select players for at least Team A &amp; B, then click <strong>Run Bets</strong></div>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+
+    </div>
+  </form>
+
+  {# ── Two Man Best Ball ───────────────────────────────────────────────── #}
+  <div class="row mt-4 no-print">
+    <div class="col-12">
+      <div class="card">
+        <div class="card-header fw-semibold d-flex justify-content-between align-items-center">
+          Two Man Best Ball
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addBBPair()">+ Add Pair</button>
+        </div>
+        <div class="card-body">
+          <div id="bb-pairs-container" class="d-flex flex-column gap-2"></div>
+          <div class="d-flex gap-2 mt-3 flex-wrap">
+            <button type="button" class="btn btn-success btn-sm" onclick="calcBestBall()">Calculate</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="calcAllPairs()">📊 Top 20 &amp; Stats</button>
+          </div>
+          <div id="bb-results" class="mt-3"></div>
+          <div id="bb-stats" class="mt-3"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+{# ── Player Card Modal ──────────────────────────────────────────────────── #}
+{% if result %}
+<div class="modal fade" id="playerCardModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header py-2" id="pc-header">
+        <h6 class="modal-title fw-bold mb-0" id="pc-title"></h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-3" id="pc-body"></div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# ── Match Panels Print (2×3 grid, landscape) ──────────────────────────── #}
+{% if result %}
+<div id="panels-print">
+
+  <div style="margin-bottom:6px;font-size:8pt;color:#444">
+    <strong style="font-size:10pt">⛳ Wheel Bet Match Panels</strong>
+    &nbsp;·&nbsp; {{ round_label }} &nbsp;·&nbsp; {{ mode | capitalize }}
+    &nbsp;·&nbsp; ${{ "%.2f"|format(dollars) }}/hole
+    {% for lbl, team in result.active_teams %}
+      &nbsp;·&nbsp; <strong>Team {{ lbl }}:</strong> {{ team | join(", ") }}
+    {% endfor %}
+  </div>
+
+  {% set team_colors = {'A':'#198754','B':'#0d6efd','C':'#fd7e14','D':'#6f42c1'} %}
+  {% set team_bgs    = {'A':'#d1e7dd','B':'#dde8ff','C':'#ffe8cc','D':'#ead5f5'} %}
+
+  <div class="panels-grid">
+    {% for mu in result.matchups %}
+    <div class="panel-card">
+
+      <!-- Panel header -->
+      <div class="panel-hdr">{{ mu.label }} &nbsp;·&nbsp; {{ mode | capitalize }} &nbsp;·&nbsp; ${{ "%.2f"|format(dollars) }}/hole</div>
+
+      <!-- Per-team earnings -->
+      <div class="panel-teams">
+        {% for side, players, total, name in [
+            (mu.team_a_name[-1], mu.team_a_players, mu.team_a_total, mu.team_a_name),
+            (mu.team_b_name[-1], mu.team_b_players, mu.team_b_total, mu.team_b_name)
+        ] %}
+        <div class="panel-team" style="background:{{ team_bgs[side] }}">
+          <div class="panel-team-label" style="color:{{ team_colors[side] }}">{{ name }}</div>
+          {% for pname in players %}
+          {% set amt = mu.player_dollars[pname] %}
+          <div class="panel-player">
+            <span class="panel-player-name">{{ pname }}</span>
+            <span class="{% if amt >= 0 %}panel-ppos{% else %}panel-pneg{% endif %}">
+              {{ "+" if amt >= 0 else "" }}${{ "%.2f"|format(amt) }}
+            </span>
+          </div>
+          {% endfor %}
+          <div class="panel-divider"></div>
+          <div class="panel-total">
+            <span>Total</span>
+            <span class="{% if total >= 0 %}panel-ppos{% else %}panel-pneg{% endif %}">
+              {{ "+" if total >= 0 else "" }}${{ "%.2f"|format(total) }}
+            </span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <!-- Bet table -->
+      <table class="panel-bets">
+        <thead>
+          <tr>
+            <th>Match</th>
+            <th>Won</th>
+            <th>Hvd</th>
+            <th>Lost</th>
+            <th>$ (A / B)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in mu.matches %}
+          {% set last = loop.last %}
+          <tr {% if last %}class="panel-team-row"{% endif %}>
+            <td>{{ m.label }}{% if last %} ★{% endif %}</td>
+            <td>{{ m.holes_won_1 }}</td>
+            <td>{{ m.holes_halved }}</td>
+            <td>{{ m.holes_won_2 }}</td>
+            <td class="{% if m.dollars_1 > 0 %}panel-ppos{% elif m.dollars_1 < 0 %}panel-pneg{% else %}panel-pzero{% endif %}">
+              {{ "+" if m.dollars_1 >= 0 else "" }}${{ "%.2f"|format(m.dollars_1) }} / {{ "+" if m.dollars_2 >= 0 else "" }}${{ "%.2f"|format(m.dollars_2) }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4">Total ({{ mu.matches | length }} bets)</td>
+            <td class="{% if mu.team_a_total >= 0 %}panel-ppos{% else %}panel-pneg{% endif %}">
+              {{ "+" if mu.team_a_total >= 0 else "" }}${{ "%.2f"|format(mu.team_a_total) }} / {{ "+" if mu.team_b_total >= 0 else "" }}${{ "%.2f"|format(mu.team_b_total) }}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+
+    </div>
+    {% endfor %}
+  </div>
+
+</div>
+
+{# ── Scorecard Print ────────────────────────────────────────────────────── #}
+<div id="scorecard-print">
+
+  <div style="margin-bottom:.75rem">
+    <h2 style="margin:0;font-size:1.2rem">⛳ Wheel Bet Scorecard</h2>
+    <p style="margin:0;color:#555;font-size:.85rem">
+      {{ round_label }} &nbsp;·&nbsp; {{ mode | capitalize }} &nbsp;·&nbsp; ${{ "%.2f"|format(dollars) }}/hole
+      {% for lbl, team in result.active_teams %}&nbsp;·&nbsp; Team {{ lbl }}: {{ team | join(", ") }}{% endfor %}
+    </p>
+  </div>
+
+  <table class="sc-table">
+    <thead>
+      <tr>
+        <th class="sc-name">Player</th>
+        {% for h in range(1, 10) %}<th>{{ h }}</th>{% endfor %}
+        <th class="sc-sub">OUT</th>
+        {% for h in range(10, 19) %}<th>{{ h }}</th>{% endfor %}
+        <th class="sc-sub">IN</th>
+        <th class="sc-sub">TOT</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% set cur_team = namespace(v='') %}
+      {% for p in result.scorecard.players %}
+        {% if p.team != cur_team.v %}
+          {% set cur_team.v = p.team %}
+          <tr class="sc-team-hdr-{{ p.team | lower }}">
+            <td colspan="22" class="sc-name">Team {{ p.team }}</td>
+          </tr>
+        {% endif %}
+        <tr {% if p.is_bb_row %}class="sc-bb-row"{% endif %}>
+          <td class="sc-name">{% if p.is_bb_row %}<em>Best Ball</em>{% else %}{{ p.name }}{% endif %}</td>
+          {% for i in range(9) %}
+            <td {% if not p.is_bb_row and p.is_best[i] %}class="sc-best"{% endif %}>{{ p.scores[i] }}</td>
+          {% endfor %}
+          <td class="sc-sub">{{ p.front9 }}</td>
+          {% for i in range(9, 18) %}
+            <td {% if not p.is_bb_row and p.is_best[i] %}class="sc-best"{% endif %}>{{ p.scores[i] }}</td>
+          {% endfor %}
+          <td class="sc-sub">{{ p.back9 }}</td>
+          <td class="sc-sub">{{ p.total }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% for mu in result.scorecard.matchups %}
+  <table class="sc-table" style="margin-top:.6rem">
+    <thead>
+      <tr class="sc-match-hdr">
+        <td class="sc-name">{{ mu.label }}</td>
+        {% for h in range(1, 10) %}<td>{{ h }}</td>{% endfor %}
+        <td class="sc-sub">F9</td>
+        {% for h in range(10, 19) %}<td>{{ h }}</td>{% endfor %}
+        <td class="sc-sub">B9</td>
+        <td class="sc-sub">Final</td>
+        <td class="sc-sub">$</td>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="sc-name">Result (Team {{ mu.team_a }})</td>
+        {% for i in range(9) %}
+          {% set h = mu.holes[i] %}
+          <td class="sc-match-{{ 'w' if h==1 else ('l' if h==-1 else 'h') }}">{{ 'W' if h==1 else ('L' if h==-1 else 'H') }}</td>
+        {% endfor %}
+        <td class="sc-sub {% if mu.running[8] > 0 %}sc-pos{% elif mu.running[8] < 0 %}sc-neg{% endif %}">
+          {% if mu.running[8] > 0 %}+{% endif %}{{ mu.running[8] }}
+        </td>
+        {% for i in range(9, 18) %}
+          {% set h = mu.holes[i] %}
+          <td class="sc-match-{{ 'w' if h==1 else ('l' if h==-1 else 'h') }}">{{ 'W' if h==1 else ('L' if h==-1 else 'H') }}</td>
+        {% endfor %}
+        <td class="sc-sub {% if mu.running[17] > 0 %}sc-pos{% elif mu.running[17] < 0 %}sc-neg{% endif %}">
+          {% if mu.running[17] > 0 %}+{% endif %}{{ mu.running[17] }}
+        </td>
+        <td class="sc-sub {% if mu.final > 0 %}sc-pos{% elif mu.final < 0 %}sc-neg{% endif %}">
+          {% if mu.final > 0 %}+{% endif %}{{ mu.final if mu.final != 0 else 'E' }}
+        </td>
+        <td class="sc-sub {% if mu.dollars_total >= 0 %}sc-pos{% else %}sc-neg{% endif %}">
+          {{ "+" if mu.dollars_total >= 0 else "" }}${{ "%.2f"|format(mu.dollars_total) }}
+        </td>
+      </tr>
+      <tr>
+        <td class="sc-name" style="color:#888;font-style:italic">Running</td>
+        {% for i in range(9) %}
+          {% set r = mu.running[i] %}
+          <td style="color:{% if r > 0 %}#198754{% elif r < 0 %}#dc3545{% else %}#6c757d{% endif %}">
+            {% if r > 0 %}+{% endif %}{{ r if r != 0 else 'E' }}
+          </td>
+        {% endfor %}
+        <td class="sc-sub"></td>
+        {% for i in range(9, 18) %}
+          {% set r = mu.running[i] %}
+          <td style="color:{% if r > 0 %}#198754{% elif r < 0 %}#dc3545{% else %}#6c757d{% endif %}">
+            {% if r > 0 %}+{% endif %}{{ r if r != 0 else 'E' }}
+          </td>
+        {% endfor %}
+        <td class="sc-sub"></td><td class="sc-sub"></td><td class="sc-sub"></td>
+      </tr>
+    </tbody>
+  </table>
+  {% endfor %}
+
+</div>
+{% endif %}
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  let teamSize = {{ team_size }};
+  let nTeams   = {{ 4 if team_d else (3 if team_c else 2) }};
+  const TEAM_CLASSES = ['a','b','c','d'];
+  const TEAM_META = {
+    a: { label: 'Team A', color: '#198754', bg: '#d1e7dd' },
+    b: { label: 'Team B', color: '#0d6efd', bg: '#cfe2ff' },
+    c: { label: 'Team C', color: '#fd7e14', bg: '#ffe8cc' },
+    d: { label: 'Team D', color: '#6f42c1', bg: '#ead5f5' },
+  };
+
+  // All formed teams from the full field; selectedTeamIndices tracks which enter the bet
+  let formedTeams = [];           // [{players:[{name,hcp}], hcpTotal}]
+  let selectedTeamIndices = [];   // ordered array of indices into formedTeams → A,B,C,D
+  let shuffleMode = false;        // false = fixed deterministic, true = shuffled within strata
+
+  /* ── Utilities ─────────────────────────────────────────────────────── */
+
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function printMode(mode) {
+    document.body.dataset.pm = mode;
+    window.addEventListener('afterprint', () => { delete document.body.dataset.pm; }, { once: true });
+    window.print();
+  }
+
+  function setMode(m) {
+    document.getElementById('modeHidden').value = m;
+    document.getElementById('btnNet').className   = 'btn btn-sm ' + (m === 'net'   ? 'btn-success text-white' : 'btn-outline-secondary bg-white');
+    document.getElementById('btnGross').className = 'btn btn-sm ' + (m === 'gross' ? 'btn-success text-white' : 'btn-outline-secondary bg-white');
+    document.getElementById('mainForm').submit();
+  }
+
+  function setNTeams(n) {
+    nTeams = n;
+    ['2','3','4'].forEach(x => {
+      document.getElementById(`nBtn${x}`).className =
+        'btn btn-sm ' + (parseInt(x) === n ? 'btn-primary text-white' : 'btn-outline-secondary');
+    });
+    // Cap selection to new limit
+    if (selectedTeamIndices.length > n) {
+      selectedTeamIndices = selectedTeamIndices.slice(0, n);
+      renderFormedTeams();
+      syncCheckboxes();
+    }
+  }
+
+  function setShuffleMode(s) {
+    shuffleMode = s;
+    document.getElementById('fixedBtn').className   = 'btn btn-sm ' + (!s ? 'btn-secondary text-white' : 'btn-outline-secondary');
+    document.getElementById('shuffleBtn').className = 'btn btn-sm ' + ( s ? 'btn-warning  text-dark'  : 'btn-outline-secondary');
+  }
+
+  /* ── Step 1: form all balanced teams from full field ───────────────── */
+
+  function formAndShowTeams() {
+    const rows = Array.from(document.querySelectorAll('.player-row'));
+    rows.sort((a, b) => parseInt(a.dataset.handicap) - parseInt(b.dataset.handicap));
+
+    // Drop highest-HCP players until count divisible by teamSize
+    const extra   = rows.length % teamSize;
+    const excluded = extra > 0 ? rows.slice(rows.length - extra) : [];
+    const pool     = rows.slice(0, rows.length - extra);
+    const numTeams = pool.length / teamSize;
+
+    // Show excluded notice
+    const notice = document.getElementById('excluded-notice');
+    if (excluded.length > 0) {
+      const names = excluded.map(r => `${r.dataset.name} (${r.dataset.handicap})`).join(', ');
+      notice.textContent = `⚠ Left off (highest HCP, field not divisible by ${teamSize}): ${names}`;
+      notice.classList.remove('d-none');
+    } else {
+      notice.classList.add('d-none');
+    }
+
+    if (numTeams === 0) { formedTeams = []; renderFormedTeams(); return; }
+
+    // Stratum-based balanced assignment:
+    // Divide sorted pool into teamSize strata of numTeams players each.
+    // Shuffle within each stratum, then assign one player from each stratum to each team.
+    // This guarantees every team has one player from each skill tier.
+    const teams = Array.from({ length: numTeams }, () => []);
+    for (let s = 0; s < teamSize; s++) {
+      let tier = pool.slice(s * numTeams, (s + 1) * numTeams);
+      if (shuffleMode) tier = shuffle([...tier]);
+      tier.forEach((row, i) => {
+        teams[i].push({ name: row.dataset.name, hcp: parseInt(row.dataset.handicap) });
+      });
+    }
+
+    formedTeams = teams.map(players => ({
+      players,
+      hcpTotal: players.reduce((sum, p) => sum + p.hcp, 0),
+    }));
+    selectedTeamIndices = [];
+
+    document.getElementById('all-teams-section').classList.remove('d-none');
+    renderFormedTeams();
+    renderPoolStats();
+    syncCheckboxes();
+  }
+
+  function renderPoolStats() {
+    const el = document.getElementById('pool-stats');
+    if (formedTeams.length === 0) { el.textContent = ''; return; }
+    const totals  = formedTeams.map(t => t.hcpTotal);
+    const avg     = totals.reduce((s, v) => s + v, 0) / totals.length;
+    const variance = totals.reduce((s, v) => s + (v - avg) ** 2, 0) / totals.length;
+    const stdDev  = Math.sqrt(variance);
+    const mode    = shuffleMode ? 'shuffled' : 'fixed';
+    el.textContent = `${formedTeams.length} teams · Avg HCP: ${avg.toFixed(1)} · Std Dev: ${stdDev.toFixed(2)} · ${mode}`;
+  }
+
+  /* ── Step 2: pick which teams enter the bet ────────────────────────── */
+
+  function renderFormedTeams() {
+    const container = document.getElementById('formed-teams-list');
+    if (formedTeams.length === 0) { container.innerHTML = ''; return; }
+
+    const betLabels = ['A','B','C','D'];
+    container.innerHTML = formedTeams.map((team, i) => {
+      const selIdx    = selectedTeamIndices.indexOf(i);
+      const isSelected = selIdx !== -1;
+      const meta      = isSelected ? TEAM_META[betLabels[selIdx].toLowerCase()] : null;
+      const bg        = isSelected ? meta.bg    : '#f8f9fa';
+      const border    = isSelected ? meta.color : '#dee2e6';
+      const badge     = isSelected
+        ? `<span class="badge" style="background:${meta.color}">Bet ${betLabels[selIdx]}</span>`
+        : `<span class="text-muted" style="font-size:.7rem">click to select</span>`;
+
+      const playerRows = team.players.map(p =>
+        `<div class="d-flex justify-content-between" style="font-size:.8rem;padding:1px 4px">
+          <span>${p.name}</span><span class="text-muted">(${p.hcp})</span>
+        </div>`
+      ).join('');
+
+      return `<div class="rounded p-2 mb-1" style="cursor:pointer;background:${bg};border:2px solid ${border}"
+                   onclick="toggleTeamSelection(${i})">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+          <span class="fw-semibold small">Team ${i + 1}</span>
+          <div class="d-flex gap-2 align-items-center">
+            <span class="text-muted" style="font-size:.72rem">HCP &Sigma; ${team.hcpTotal}</span>
+            ${badge}
+          </div>
+        </div>
+        ${playerRows}
+      </div>`;
+    }).join('');
+  }
+
+  function toggleTeamSelection(idx) {
+    const pos = selectedTeamIndices.indexOf(idx);
+    if (pos !== -1) {
+      selectedTeamIndices.splice(pos, 1);           // deselect
+    } else if (selectedTeamIndices.length < nTeams) {
+      selectedTeamIndices.push(idx);                // select (if room)
+    } else {
+      // Already at limit: replace oldest selection
+      selectedTeamIndices.shift();
+      selectedTeamIndices.push(idx);
+    }
+    renderFormedTeams();
+    syncCheckboxes();
+  }
+
+  function randomizeBetSelection() {
+    const indices = shuffle([...Array(formedTeams.length).keys()]);
+    selectedTeamIndices = indices.slice(0, nTeams);
+    renderFormedTeams();
+    syncCheckboxes();
+  }
+
+  /* ── Sync formed-team selection → form checkboxes ──────────────────── */
+
+  function syncCheckboxes() {
+    document.querySelectorAll('.team-a-cb,.team-b-cb,.team-c-cb,.team-d-cb').forEach(cb => { cb.checked = false; });
+    const betLabels = ['a','b','c','d'];
+    selectedTeamIndices.forEach((teamIdx, slotIdx) => {
+      const label = betLabels[slotIdx];
+      formedTeams[teamIdx].players.forEach(p => {
+        const cb = document.querySelector(`.team-${label}-cb[value="${CSS.escape(p.name)}"]`);
+        if (cb) cb.checked = true;
+      });
+    });
+    updateCounts();
+  }
+
+  /* ── Live counts + team-cards preview ──────────────────────────────── */
+
+  function updateTeamCards() {
+    const container = document.getElementById('team-cards');
+    const active = TEAM_CLASSES.filter(t => document.querySelectorAll(`.team-${t}-cb:checked`).length > 0);
+    if (active.length === 0) {
+      container.innerHTML = '<p class="text-muted small mb-0">Form teams above, then select which ones enter the bet.</p>';
+      return;
+    }
+    container.innerHTML = active.map(t => {
+      const m   = TEAM_META[t];
+      const cbs = Array.from(document.querySelectorAll(`.team-${t}-cb:checked`));
+      const totalHcp = cbs.reduce((s, cb) => {
+        const row = cb.closest('.player-row');
+        return s + (row ? parseInt(row.dataset.handicap) : 0);
+      }, 0);
+      const playerRows = cbs.map(cb => {
+        const row = cb.closest('.player-row');
+        const hcp = row ? row.dataset.handicap : '?';
+        return `<div class="d-flex justify-content-between small px-1">
+          <span>${cb.value}</span><span class="text-muted">(${hcp})</span>
+        </div>`;
+      }).join('');
+      return `<div class="rounded p-2 mb-1" style="background:${m.bg};border-left:3px solid ${m.color}">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+          <span class="fw-semibold small" style="color:${m.color}">${m.label}</span>
+          <span class="text-muted" style="font-size:.72rem">HCP &Sigma; ${totalHcp}</span>
+        </div>
+        ${playerRows}
+      </div>`;
+    }).join('');
+  }
+
+  function updateCounts() {
+    const counts = {};
+    TEAM_CLASSES.forEach(t => { counts[t] = document.querySelectorAll(`.team-${t}-cb:checked`).length; });
+    const parts = ['a','b'].map(t => `${t.toUpperCase()}: ${counts[t]}/${teamSize}`);
+    ['c','d'].forEach(t => { if (counts[t] > 0) parts.push(`${t.toUpperCase()}: ${counts[t]}/${teamSize}`); });
+    document.getElementById('sel-count').textContent = parts.join('  ·  ');
+    document.getElementById('submitBtn').disabled = (counts['a'] !== teamSize || counts['b'] !== teamSize);
+    document.querySelectorAll('.player-row').forEach(row => {
+      TEAM_CLASSES.forEach(t => row.classList.remove(`team-${t}`));
+      TEAM_CLASSES.forEach(t => { if (row.querySelector(`.team-${t}-cb`)?.checked) row.classList.add(`team-${t}`); });
+    });
+    updateTeamCards();
+  }
+
+  /* ── Manual checkbox change handler ────────────────────────────────── */
+
+  document.querySelectorAll('.team-a-cb,.team-b-cb,.team-c-cb,.team-d-cb').forEach(cb => {
+    cb.addEventListener('change', function() {
+      if (this.checked) {
+        const name = this.value;
+        TEAM_CLASSES.forEach(t => {
+          const other = document.querySelector(`.team-${t}-cb[value="${CSS.escape(name)}"]`);
+          if (other && other !== this) other.checked = false;
+        });
+        const cls = this.className.match(/team-[a-d]-cb/)[0];
+        if (document.querySelectorAll(`.${cls}:checked`).length > teamSize) this.checked = false;
+      }
+      updateCounts();
+    });
+  });
+
+  function clearTeam(team) {
+    document.querySelectorAll(`.team-${team}-cb`).forEach(cb => { cb.checked = false; });
+    selectedTeamIndices = [];
+    renderFormedTeams();
+    updateCounts();
+  }
+
+  setNTeams(nTeams);
+  setShuffleMode(false);
+  updateCounts();
+
+  /* ── Two Man Best Ball ──────────────────────────────────────────────── */
+
+  const ALL_PLAYER_SCORES = {{ all_player_scores | tojson }};
+  const BB_COLORS = ['#198754','#0d6efd','#fd7e14','#6f42c1','#dc3545','#20c997','#ffc107','#0dcaf0'];
+  let bbPairCount = 0;
+
+  function addBBPair() {
+    bbPairCount++;
+    const color = BB_COLORS[(bbPairCount - 1) % BB_COLORS.length];
+    const opts = ALL_PLAYER_SCORES.map(p =>
+      `<option value="${p.name.replace(/"/g,'&quot;')}">${p.name}</option>`
+    ).join('');
+    // Default second select to second player so pair isn't identical
+    const opts2 = ALL_PLAYER_SCORES.map((p, i) =>
+      `<option value="${p.name.replace(/"/g,'&quot;')}" ${i===1?'selected':''}>${p.name}</option>`
+    ).join('');
+    const div = document.createElement('div');
+    div.id = `bb-pair-${bbPairCount}`;
+    div.className = 'd-flex gap-2 align-items-center';
+    div.innerHTML = `
+      <span style="width:11px;height:11px;border-radius:50%;background:${color};flex-shrink:0"></span>
+      <select class="form-select form-select-sm bb-p1">${opts}</select>
+      <span class="text-muted small">/</span>
+      <select class="form-select form-select-sm bb-p2">${opts2}</select>
+      <button type="button" class="btn btn-sm btn-outline-danger px-2" onclick="removeBBPair(${bbPairCount})">✕</button>`;
+    document.getElementById('bb-pairs-container').appendChild(div);
+  }
+
+  function removeBBPair(id) {
+    const el = document.getElementById(`bb-pair-${id}`);
+    if (el) el.remove();
+  }
+
+  function calcBestBall() {
+    const mode = document.getElementById('modeHidden').value;
+    const scoreKey = mode === 'gross' ? 'gross_scores' : 'net_scores';
+    const scoresMap = {};
+    ALL_PLAYER_SCORES.forEach(p => { scoresMap[p.name] = p[scoreKey]; });
+
+    const pairs = [];
+    let colorIdx = 0;
+    document.querySelectorAll('#bb-pairs-container > div').forEach(row => {
+      const p1 = row.querySelector('.bb-p1').value;
+      const p2 = row.querySelector('.bb-p2').value;
+      const s1 = scoresMap[p1], s2 = scoresMap[p2];
+      if (!s1 || !s2 || p1 === p2) return;
+      const bb = Array.from({length: 18}, (_, h) => Math.min(s1[h], s2[h]));
+      const front9 = bb.slice(0,9).reduce((a,b) => a+b, 0);
+      const back9  = bb.slice(9).reduce((a,b) => a+b, 0);
+      pairs.push({ label: `${p1} / ${p2}`, bb, front9, back9, total: front9+back9,
+                   color: BB_COLORS[colorIdx % BB_COLORS.length] });
+      colorIdx++;
+    });
+
+    const resultsEl = document.getElementById('bb-results');
+    if (pairs.length === 0) {
+      resultsEl.innerHTML = '<p class="text-muted small mb-0">Add at least one valid pair (two different players).</p>';
+      return;
+    }
+
+    pairs.sort((a, b) => a.total - b.total);
+
+    const hdr1 = [1,2,3,4,5,6,7,8,9].map(h => `<th class="text-center">${h}</th>`).join('');
+    const hdr2 = [10,11,12,13,14,15,16,17,18].map(h => `<th class="text-center">${h}</th>`).join('');
+    const rows = pairs.map((p, i) => {
+      const sc1 = p.bb.slice(0,9).map(s => `<td class="text-center">${s}</td>`).join('');
+      const sc2 = p.bb.slice(9).map(s => `<td class="text-center">${s}</td>`).join('');
+      return `<tr>
+        <td style="font-size:.78rem;white-space:nowrap">
+          <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${p.color};margin-right:5px;vertical-align:middle"></span>
+          <strong>${i+1}.</strong> ${p.label}
+        </td>
+        ${sc1}
+        <td class="text-center table-secondary fw-bold">${p.front9}</td>
+        ${sc2}
+        <td class="text-center table-secondary fw-bold">${p.back9}</td>
+        <td class="text-center table-secondary fw-bold">${p.total}</td>
+      </tr>`;
+    }).join('');
+
+    resultsEl.innerHTML = `
+      <div class="table-responsive">
+        <table class="table table-sm table-bordered mb-0" style="font-size:.78rem;min-width:580px">
+          <thead class="table-dark"><tr>
+            <th style="min-width:160px">Pair (${mode})</th>
+            ${hdr1}
+            <th class="text-center table-secondary">F9</th>
+            ${hdr2}
+            <th class="text-center table-secondary">B9</th>
+            <th class="text-center table-secondary">TOT</th>
+          </tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
+  let bbHistChart = null;
+
+  function calcAllPairs() {
+    const mode = document.getElementById('modeHidden').value;
+
+    // Compute pairs for a given score key
+    function computePairs(scoreKey) {
+      const players = ALL_PLAYER_SCORES.filter(p => p[scoreKey] && p[scoreKey].length === 18);
+      const all = [];
+      for (let i = 0; i < players.length; i++) {
+        for (let j = i + 1; j < players.length; j++) {
+          const s1 = players[i][scoreKey], s2 = players[j][scoreKey];
+          let total = 0, front9 = 0, back9 = 0;
+          for (let h = 0; h < 18; h++) {
+            const v = Math.min(s1[h], s2[h]);
+            total += v;
+            if (h < 9) front9 += v; else back9 += v;
+          }
+          all.push({ p1: players[i].name, p2: players[j].name, front9, back9, total });
+        }
+      }
+      all.sort((a, b) => a.total - b.total);
+      return all;
+    }
+
+    const netPairs  = computePairs('net_scores');
+    const grossPairs = computePairs('gross_scores');
+    const activePairs = mode === 'gross' ? grossPairs : netPairs;
+
+    const totals = activePairs.map(p => p.total);
+    const n = totals.length;
+
+    // Descriptive stats
+    const mean = totals.reduce((a,b) => a+b, 0) / n;
+    const variance = totals.reduce((s,v) => s + (v-mean)**2, 0) / n;
+    const stdDev = Math.sqrt(variance);
+    const sorted = [...totals].sort((a,b) => a-b);
+    const median = n % 2 === 0 ? (sorted[n/2-1] + sorted[n/2]) / 2 : sorted[Math.floor(n/2)];
+    const q1 = sorted[Math.floor(n * 0.25)];
+    const q3 = sorted[Math.floor(n * 0.75)];
+    const minV = sorted[0], maxV = sorted[n-1];
+
+    // Stats HTML
+    const statsHtml = `
+      <div class="row g-2 mb-3">
+        ${[['Pairs', n],['Mean', mean.toFixed(1)],['Std Dev', stdDev.toFixed(2)],
+           ['Min', minV],['Q1', q1],['Median', median.toFixed(1)],['Q3', q3],['Max', maxV]]
+          .map(([lbl,val]) => `
+          <div class="col-6 col-sm-3 col-md-auto flex-fill">
+            <div class="border rounded text-center py-1 px-2" style="background:#f8f9fa">
+              <div class="small text-muted" style="font-size:.7rem">${lbl}</div>
+              <div class="fw-bold">${val}</div>
+            </div>
+          </div>`).join('')}
+      </div>`;
+
+    // Histogram bins (width = 1 stroke)
+    const bins = {};
+    for (let v = minV; v <= maxV; v++) bins[v] = 0;
+    totals.forEach(v => { bins[v] = (bins[v] || 0) + 1; });
+    const binLabels = Object.keys(bins).map(Number).sort((a,b) => a-b);
+    const binCounts = binLabels.map(k => bins[k]);
+
+    // Build top/bottom 20 table rows
+    function makeRows(pairs, slice) {
+      return pairs.slice(slice[0], slice[1]).map((p, i) => `<tr>
+        <td class="text-center text-muted">${slice[0] + i + 1}</td>
+        <td style="font-size:.8rem">${p.p1} / ${p.p2}</td>
+        <td class="text-center table-secondary fw-bold">${p.front9}</td>
+        <td class="text-center table-secondary fw-bold">${p.back9}</td>
+        <td class="text-center table-secondary fw-bold">${p.total}</td>
+      </tr>`).join('');
+    }
+
+    function makeTable(headerColor, title, rows) {
+      return `
+        <h6 class="fw-semibold mb-2" style="font-size:.85rem">${title}</h6>
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered mb-0" style="font-size:.78rem">
+            <thead class="${headerColor}"><tr>
+              <th class="text-center">#</th><th>Pair</th>
+              <th class="text-center table-secondary">F9</th>
+              <th class="text-center table-secondary">B9</th>
+              <th class="text-center table-secondary">TOT</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
+    }
+
+    const netTop20    = makeRows(netPairs,   [0, 20]);
+    const netBot20    = makeRows(netPairs,   [Math.max(0, netPairs.length - 20), netPairs.length]);
+    const grossTop20  = makeRows(grossPairs, [0, 20]);
+    const grossBot20  = makeRows(grossPairs, [Math.max(0, grossPairs.length - 20), grossPairs.length]);
+
+    document.getElementById('bb-stats').innerHTML = `
+      <h6 class="fw-semibold mb-2">All ${n} Pairs — ${mode.charAt(0).toUpperCase()+mode.slice(1)} (Histogram)</h6>
+      ${statsHtml}
+      <div class="row g-3 mb-4">
+        <div class="col-12">
+          <h6 class="fw-semibold mb-2" style="font-size:.85rem">Score Distribution (${mode.charAt(0).toUpperCase()+mode.slice(1)})</h6>
+          <canvas id="bb-histogram" height="140"></canvas>
+        </div>
+      </div>
+
+      <hr class="my-3">
+      <h6 class="fw-semibold mb-3">🏌️ Net Best Ball Rankings</h6>
+      <div class="row g-3 mb-4">
+        <div class="col-lg-6">
+          ${makeTable('table-success', '🥇 Net — Top 20 (Best)', netTop20)}
+        </div>
+        <div class="col-lg-6">
+          ${makeTable('table-danger', '🔻 Net — Bottom 20 (Worst)', netBot20)}
+        </div>
+      </div>
+
+      <hr class="my-3">
+      <h6 class="fw-semibold mb-3">⛳ Gross Best Ball Rankings</h6>
+      <div class="row g-3">
+        <div class="col-lg-6">
+          ${makeTable('table-success', '🥇 Gross — Top 20 (Best)', grossTop20)}
+        </div>
+        <div class="col-lg-6">
+          ${makeTable('table-danger', '🔻 Gross — Bottom 20 (Worst)', grossBot20)}
+        </div>
+      </div>`;
+
+    // Destroy old chart if exists
+    if (bbHistChart) { bbHistChart.destroy(); bbHistChart = null; }
+
+    const vlinePlugin = {
+      id: 'bb-vlines',
+      afterDraw(chart) {
+        const ctx = chart.ctx;
+        const xScale = chart.scales.x;
+        const yScale = chart.scales.y;
+        [[Math.round(mean), '#dc3545', 'Mean'], [Math.round(median), '#0d6efd', 'Mdn']].forEach(([val, color, lbl]) => {
+          const idx = binLabels.indexOf(val);
+          if (idx < 0) return;
+          const x = xScale.getPixelForValue(idx);
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(x, yScale.top);
+          ctx.lineTo(x, yScale.bottom);
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.font = 'bold 10px sans-serif';
+          ctx.fillText(lbl, x + 3, yScale.top + 12);
+          ctx.restore();
+        });
+      }
+    };
+
+    bbHistChart = new Chart(document.getElementById('bb-histogram'), {
+      type: 'bar',
+      data: {
+        labels: binLabels,
+        datasets: [{
+          label: 'Pairs',
+          data: binCounts,
+          backgroundColor: 'rgba(25, 135, 84, 0.6)',
+          borderColor: 'rgba(25, 135, 84, 1)',
+          borderWidth: 1,
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { title: (items) => `Score: ${items[0].label}`, label: (item) => `${item.raw} pair${item.raw===1?'':'s'}` } },
+        },
+        scales: {
+          x: { title: { display: true, text: `Best Ball Total (${mode})`, font: { size: 11 } } },
+          y: { title: { display: true, text: 'Pairs', font: { size: 11 } }, beginAtZero: true, ticks: { stepSize: 1 } },
+        },
+      },
+      plugins: [vlinePlugin],
+    });
+  }
+
+  // Start with two pairs pre-loaded
+  addBBPair(); addBBPair();
+
+  /* ── Player Card ────────────────────────────────────────────────────── */
+
+  {% if result %}
+  const PLAYER_DATA   = {{ result.scorecard.players | tojson }};
+  const PLAYER_TOTALS = {{ result.player_totals | tojson }};
+  const ALL_MATCHUPS  = {{ result.matchups | tojson }};
+  const SCORE_MODE    = {{ mode | tojson }};
+
+  function showPlayerCard(name) {
+    const scoreRow = PLAYER_DATA.find(p => p.name === name && !p.is_bb_row);
+    if (!scoreRow) return;
+
+    const total   = PLAYER_TOTALS[name] ?? 0;
+    const teamKey = scoreRow.team.toLowerCase();
+    const meta    = TEAM_META[teamKey];
+
+    // ── Collect match data ──────────────────────────────────────────────
+    const matchupSummaries = [];
+    ALL_MATCHUPS.forEach(mu => {
+      const inA = mu.team_a_players.includes(name);
+      const inB = mu.team_b_players.includes(name);
+      if (!inA && !inB) return;
+
+      const myPlayers  = inA ? mu.team_a_players : mu.team_b_players;
+      const oppPlayers = inA ? mu.team_b_players : mu.team_a_players;
+      const mySide     = inA ? 1 : 2;
+
+      const invertHR = (arr) => arr.map(r => r === 'W' ? 'L' : r === 'L' ? 'W' : 'H');
+
+      const indiv = mu.matches.slice(0, -1).filter(m => m.side1 === name || m.side2 === name)
+        .map(m => {
+          const s1 = m.side1 === name;
+          return {
+            opponent:    s1 ? m.side2 : m.side1,
+            holesWon:    s1 ? m.holes_won_1 : m.holes_won_2,
+            holesLost:   s1 ? m.holes_won_2 : m.holes_won_1,
+            holesHalved: m.holes_halved,
+            dollars:     s1 ? m.dollars_1   : m.dollars_2,
+            holeResults: s1 ? m.hole_results_1 : invertHR(m.hole_results_1),
+          };
+        });
+
+      const tm = mu.matches[mu.matches.length - 1];
+      const teamShare = (mySide === 1 ? tm.dollars_1 : tm.dollars_2) / myPlayers.length;
+      matchupSummaries.push({
+        label: mu.label,
+        myTeam:  inA ? mu.team_a_name : mu.team_b_name,
+        oppTeam: inA ? mu.team_b_name : mu.team_a_name,
+        myPlayers, oppPlayers, indiv,
+        teamMatch: {
+          holesWon:    mySide === 1 ? tm.holes_won_1 : tm.holes_won_2,
+          holesLost:   mySide === 1 ? tm.holes_won_2 : tm.holes_won_1,
+          holesHalved: tm.holes_halved,
+          dollars:     teamShare,
+          holeResults: mySide === 1 ? tm.hole_results_1 : invertHR(tm.hole_results_1),
+        },
+        myDollars: mu.player_dollars[name] ?? 0,
+      });
+    });
+
+    // ── Build modal header ──────────────────────────────────────────────
+    const sign = total >= 0 ? '+' : '';
+    document.getElementById('pc-header').style.borderBottom = `3px solid ${meta.color}`;
+    // Find handicap from player-row data attributes
+    const hcpRow = document.querySelector(`.player-row[data-name="${CSS.escape(name)}"]`);
+    const hcp    = hcpRow ? hcpRow.dataset.handicap : '—';
+    document.getElementById('pc-title').innerHTML =
+      `<span class="badge me-2" style="background:${meta.color}">Team ${scoreRow.team}</span>`
+      + `${name} &nbsp;<span class="text-muted fw-normal" style="font-size:.85rem">(HCP ${hcp})</span>`
+      + `<span class="ms-3 ${total >= 0 ? 'text-success' : 'text-danger'}">`
+      + `${sign}$${total.toFixed(2)} total</span>`;
+
+    // ── Build scorecard ─────────────────────────────────────────────────
+    const sc = scoreRow.scores;
+    const hdrCells = (arr) => arr.map(h => `<th class="text-center">${h}</th>`).join('');
+    const scoreCells = (arr) => arr.map(s => `<td class="text-center">${s}</td>`).join('');
+    const hrStyle = { W: 'background:#d4edda;color:#155724', L: 'background:#f8d7da;color:#721c24', H: 'background:#f8f9fa;color:#6c757d' };
+    const hrCell = (r) => `<td class="text-center fw-semibold" style="font-size:.7rem;padding:1px 2px;${hrStyle[r]}">${r}</td>`;
+    const shortName = (n) => n.split(' ')[0];
+
+    // Build per-opponent rows (grouped by matchup)
+    const opponentRows = matchupSummaries.map(mu => {
+      const sep = `<tr style="background:#e9ecef"><td colspan="22" class="text-muted" style="font-size:.68rem;padding:1px 4px;letter-spacing:.03em">${mu.label}</td></tr>`;
+      const indivRows = mu.indiv.map(m => `<tr>
+        <td class="text-muted" style="font-size:.72rem;white-space:nowrap;overflow:hidden;max-width:72px" title="${m.opponent}">${shortName(m.opponent)}</td>
+        ${m.holeResults.slice(0,9).map(hrCell).join('')}
+        <td class="table-secondary"></td>
+        ${m.holeResults.slice(9).map(hrCell).join('')}
+        <td class="table-secondary"></td><td class="table-secondary"></td>
+      </tr>`).join('');
+      const bbRow = `<tr class="fst-italic">
+        <td class="text-muted" style="font-size:.72rem">BB</td>
+        ${mu.teamMatch.holeResults.slice(0,9).map(hrCell).join('')}
+        <td class="table-secondary"></td>
+        ${mu.teamMatch.holeResults.slice(9).map(hrCell).join('')}
+        <td class="table-secondary"></td><td class="table-secondary"></td>
+      </tr>`;
+      return sep + indivRows + bbRow;
+    }).join('');
+
+    const scHtml = `
+      <h6 class="fw-semibold mb-1" style="color:${meta.color}">${SCORE_MODE === 'net' ? 'Net' : 'Gross'} Scorecard</h6>
+      <div class="table-responsive mb-3">
+        <table class="table table-sm table-bordered mb-0" style="font-size:.78rem;min-width:540px">
+          <thead class="table-dark"><tr>
+            <th style="min-width:72px"></th>
+            ${hdrCells([1,2,3,4,5,6,7,8,9])}
+            <th class="text-center table-secondary">F9</th>
+            ${hdrCells([10,11,12,13,14,15,16,17,18])}
+            <th class="text-center table-secondary">B9</th>
+            <th class="text-center table-secondary">TOT</th>
+          </tr></thead>
+          <tbody>
+          <tr>
+            <td class="fw-semibold" style="font-size:.72rem;color:${meta.color}">${SCORE_MODE === 'net' ? 'Net' : 'Gross'}</td>
+            ${scoreCells(sc.slice(0,9))}
+            <td class="text-center table-secondary fw-bold">${scoreRow.front9}</td>
+            ${scoreCells(sc.slice(9))}
+            <td class="text-center table-secondary fw-bold">${scoreRow.back9}</td>
+            <td class="text-center table-secondary fw-bold">${scoreRow.total}</td>
+          </tr>
+          ${opponentRows}
+          </tbody>
+        </table>
+      </div>`;
+
+    // ── Build match tables ──────────────────────────────────────────────
+    const fmt = (d) => `<span class="${d >= 0 ? 'text-success' : 'text-danger'} fw-semibold">${d >= 0 ? '+' : ''}$${d.toFixed(2)}</span>`;
+    const matchHtml = matchupSummaries.map(mu => `
+      <h6 class="fw-semibold small mb-1" style="color:#555">${mu.label}</h6>
+      <div class="table-responsive mb-3">
+        <table class="table table-sm table-bordered mb-0" style="font-size:.8rem">
+          <thead><tr class="table-secondary">
+            <th>Opponent</th>
+            <th class="text-center">W</th><th class="text-center">H</th><th class="text-center">L</th>
+            <th class="text-end">$</th>
+          </tr></thead>
+          <tbody>
+            ${mu.indiv.map(m => `<tr>
+              <td>${m.opponent}</td>
+              <td class="text-center">${m.holesWon}</td>
+              <td class="text-center text-muted">${m.holesHalved}</td>
+              <td class="text-center">${m.holesLost}</td>
+              <td class="text-end">${fmt(m.dollars)}</td>
+            </tr>`).join('')}
+            <tr class="table-light fst-italic">
+              <td>Best Ball (÷${mu.myPlayers.length})</td>
+              <td class="text-center">${mu.teamMatch.holesWon}</td>
+              <td class="text-center text-muted">${mu.teamMatch.holesHalved}</td>
+              <td class="text-center">${mu.teamMatch.holesLost}</td>
+              <td class="text-end">${fmt(mu.teamMatch.dollars)}</td>
+            </tr>
+          </tbody>
+          <tfoot><tr class="fw-bold">
+            <td colspan="4">Matchup total</td>
+            <td class="text-end">${fmt(mu.myDollars)}</td>
+          </tr></tfoot>
+        </table>
+      </div>`).join('');
+
+    document.getElementById('pc-body').innerHTML = scHtml + matchHtml;
+    new bootstrap.Modal(document.getElementById('playerCardModal')).show();
+  }
+
+  document.querySelectorAll('.pc-link[data-player]').forEach(el => {
+    el.addEventListener('click', () => showPlayerCard(el.dataset.player));
+  });
+  {% endif %}
+</script>
+{% endblock %}

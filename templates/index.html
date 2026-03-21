@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}RBCC Golf Hub — Home{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center mb-4">
+  <div class="col-12 col-lg-8 text-center">
+    <h1 class="display-5 fw-bold mt-2 mb-1">⛳ RBCC Golf Hub</h1>
+    <p class="lead text-muted">Rocky Bayou Country Club — member golf tools</p>
+    <hr class="my-3" />
+  </div>
+</div>
+
+<div class="row justify-content-center g-4">
+
+  <!-- Tournaments card -->
+  <div class="col-12 col-sm-6 col-lg-4">
+    <a href="{{ url_for('tournament_list') }}" class="text-decoration-none">
+      <div class="card feature-card h-100 shadow-sm">
+        <div class="card-body text-center py-4">
+          <div class="feature-icon mb-3">
+            <i class="bi bi-trophy-fill"></i>
+          </div>
+          <h4 class="card-title fw-bold">Tournaments</h4>
+          <p class="card-text text-muted">
+            View live scores and analysis for club tournaments.
+            Round-by-round leaderboards and hole statistics.
+          </p>
+        </div>
+        <div class="card-footer text-center bg-transparent border-top-0 pb-3">
+          <span class="btn btn-golf btn-sm px-4">View Tournaments</span>
+        </div>
+      </div>
+    </a>
+  </div>
+
+  <!-- Wheel Bet card -->
+  <div class="col-12 col-sm-6 col-lg-4">
+    <a href="{{ url_for('wb_index') }}" class="text-decoration-none">
+      <div class="card feature-card h-100 shadow-sm">
+        <div class="card-body text-center py-4">
+          <div class="feature-icon mb-3">
+            <i class="bi bi-dice-5-fill"></i>
+          </div>
+          <h4 class="card-title fw-bold">Wheel Bet</h4>
+          <p class="card-text text-muted">
+            Calculate wheel bet matchups and earnings.
+            Automatic payout calculations for your group.
+          </p>
+        </div>
+        <div class="card-footer text-center bg-transparent border-top-0 pb-3">
+          <span class="btn btn-golf btn-sm px-4">Open Wheel Bet</span>
+        </div>
+      </div>
+    </a>
+  </div>
+
+  <!-- League Standings card -->
+  <div class="col-12 col-sm-6 col-lg-4">
+    <a href="{{ url_for('ps_index') }}" class="text-decoration-none">
+      <div class="card feature-card h-100 shadow-sm">
+        <div class="card-body text-center py-4">
+          <div class="feature-icon mb-3">
+            <i class="bi bi-bar-chart-fill"></i>
+          </div>
+          <h4 class="card-title fw-bold">League Standings</h4>
+          <p class="card-text text-muted">
+            RUMBLERS money standings. Track winnings across
+            the full league season.
+          </p>
+        </div>
+        <div class="card-footer text-center bg-transparent border-top-0 pb-3">
+          <span class="btn btn-golf btn-sm px-4">View Standings</span>
+        </div>
+      </div>
+    </a>
+  </div>
+
+</div>
+{% endblock %}

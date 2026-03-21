@@ -1,0 +1,466 @@
+{% extends "base.html" %}
+
+{% block title %}Pair History — RBCC Golf Hub{% endblock %}
+
+{% block extra_head %}
+<style>
+  .stat-box { background: #f8f9fa; border-radius: .4rem; padding: .5rem .75rem; text-align: center; }
+  .stat-box .val { font-size: 1.3rem; font-weight: 700; }
+  .stat-box .lbl { font-size: .68rem; color: #6c757d; text-transform: uppercase; letter-spacing: .04em; }
+  .best-row td { background: #d4edda !important; font-weight: 600; }
+</style>
+{% endblock %}
+
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print">
+  <div>
+    <h4 class="mb-0 fw-bold">⛳ Pair History</h4>
+    <p class="mb-0 text-muted small">Two-man best ball across all cached rounds
+      &nbsp;·&nbsp; {{ cached_count }} round{% if cached_count != 1 %}s{% endif %} cached</p>
+  </div>
+  <a href="{{ url_for('wb_index') }}" class="btn btn-sm btn-outline-secondary">← Home</a>
+</div>
+
+<div style="max-width:900px; margin: 0 auto;">
+
+  <!-- ── Player picker ───────────────────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header fw-semibold">Select Pair</div>
+    <div class="card-body">
+      <form method="GET" action="{{ url_for('wb_pair_history') }}" class="d-flex flex-wrap gap-3 align-items-end">
+        <div class="flex-fill" style="min-width:200px">
+          <label class="form-label small fw-semibold mb-1">Player 1</label>
+          <select name="p1" class="form-select form-select-sm" required>
+            <option value="">— select —</option>
+            {% for name in all_names %}
+            <option value="{{ name }}" {% if name == p1 %}selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="flex-fill" style="min-width:200px">
+          <label class="form-label small fw-semibold mb-1">Player 2</label>
+          <select name="p2" class="form-select form-select-sm" required>
+            <option value="">— select —</option>
+            {% for name in all_names %}
+            <option value="{{ name }}" {% if name == p2 %}selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button type="submit" class="btn btn-success btn-sm">View History</button>
+      </form>
+    </div>
+  </div>
+
+  {% if p1 and p2 %}
+    {% if history %}
+
+    <!-- ── Summary stats ─────────────────────────────────────────────── -->
+    {% set net_tots   = history | map(attribute='net_tot')   | list %}
+    {% set gross_tots = history | map(attribute='gross_tot') | list %}
+    {% set n = history | length %}
+    {% set avg_net   = (net_tots   | sum) / n %}
+    {% set avg_gross = (gross_tots | sum) / n %}
+    {% set best_net   = net_tots   | min %}
+    {% set best_gross = gross_tots | min %}
+
+    <div class="card mb-4">
+      <div class="card-header fw-semibold">{{ p1 }} &amp; {{ p2 }}</div>
+      <div class="card-body">
+        <div class="row g-2">
+          <div class="col-6 col-sm-3">
+            <div class="stat-box">
+              <div class="val">{{ n }}</div>
+              <div class="lbl">Rounds Together</div>
+            </div>
+          </div>
+          <div class="col-6 col-sm-3">
+            <div class="stat-box">
+              <div class="val text-success">{{ "%.1f" | format(avg_net) }}</div>
+              <div class="lbl">Avg Net BB</div>
+            </div>
+          </div>
+          <div class="col-6 col-sm-3">
+            <div class="stat-box">
+              <div class="val text-success">{{ best_net }}</div>
+              <div class="lbl">Best Net BB</div>
+            </div>
+          </div>
+          <div class="col-6 col-sm-3">
+            <div class="stat-box">
+              <div class="val">{{ "%.1f" | format(avg_gross) }}</div>
+              <div class="lbl">Avg Gross BB</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-4">
+
+      <!-- ── Results table ───────────────────────────────────────────── -->
+      <div class="col-lg-6">
+        <div class="card h-100">
+          <div class="card-header fw-semibold">Round-by-Round</div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-sm table-bordered mb-0" style="font-size:.8rem">
+                <thead class="table-dark">
+                  <tr>
+                    <th>Round</th>
+                    <th class="text-center" colspan="3">Net BB</th>
+                    <th class="text-center" colspan="3">Gross BB</th>
+                  </tr>
+                  <tr class="table-secondary">
+                    <th></th>
+                    <th class="text-center">F9</th>
+                    <th class="text-center">B9</th>
+                    <th class="text-center fw-bold">TOT</th>
+                    <th class="text-center">F9</th>
+                    <th class="text-center">B9</th>
+                    <th class="text-center fw-bold">TOT</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for r in history %}
+                  <tr {% if r.net_tot == best_net %}class="best-row"{% endif %}>
+                    <td style="font-size:.72rem;white-space:nowrap">{{ r.label }}</td>
+                    <td class="text-center">{{ r.net_f9 }}</td>
+                    <td class="text-center">{{ r.net_b9 }}</td>
+                    <td class="text-center fw-bold">{{ r.net_tot }}</td>
+                    <td class="text-center">{{ r.gross_f9 }}</td>
+                    <td class="text-center">{{ r.gross_b9 }}</td>
+                    <td class="text-center fw-bold">{{ r.gross_tot }}</td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+                <tfoot class="table-secondary fw-semibold">
+                  <tr>
+                    <td>Avg</td>
+                    <td class="text-center">{{ "%.1f" | format(history | map(attribute='net_f9') | sum / n) }}</td>
+                    <td class="text-center">{{ "%.1f" | format(history | map(attribute='net_b9') | sum / n) }}</td>
+                    <td class="text-center">{{ "%.1f" | format(avg_net) }}</td>
+                    <td class="text-center">{{ "%.1f" | format(history | map(attribute='gross_f9') | sum / n) }}</td>
+                    <td class="text-center">{{ "%.1f" | format(history | map(attribute='gross_b9') | sum / n) }}</td>
+                    <td class="text-center">{{ "%.1f" | format(avg_gross) }}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Trend chart ─────────────────────────────────────────────── -->
+      <div class="col-lg-6">
+        <div class="card h-100">
+          <div class="card-header fw-semibold">Score Trend</div>
+          <div class="card-body">
+            <canvas id="trendChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── Hole-by-hole per round ───────────────────────────────────── -->
+    <div class="card mt-4">
+      <div class="card-header fw-semibold">Hole-by-Hole Details (Net)</div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered mb-0" style="font-size:.75rem;min-width:600px">
+            <thead class="table-dark">
+              <tr>
+                <th style="min-width:110px">Round</th>
+                {% for h in range(1, 10) %}<th class="text-center">{{ h }}</th>{% endfor %}
+                <th class="text-center table-secondary">F9</th>
+                {% for h in range(10, 19) %}<th class="text-center">{{ h }}</th>{% endfor %}
+                <th class="text-center table-secondary">B9</th>
+                <th class="text-center table-secondary">TOT</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in history %}
+              <tr {% if r.net_tot == best_net %}class="best-row"{% endif %}>
+                <td style="font-size:.7rem;white-space:nowrap">{{ r.label }}</td>
+                {% for s in r.net_bb[:9] %}<td class="text-center">{{ s }}</td>{% endfor %}
+                <td class="text-center table-secondary fw-bold">{{ r.net_f9 }}</td>
+                {% for s in r.net_bb[9:] %}<td class="text-center">{{ s }}</td>{% endfor %}
+                <td class="text-center table-secondary fw-bold">{{ r.net_b9 }}</td>
+                <td class="text-center table-secondary fw-bold">{{ r.net_tot }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    {% else %}
+    <div class="alert alert-warning">
+      Neither <strong>{{ p1 }}</strong> nor <strong>{{ p2 }}</strong> appear together in any cached round.
+      Make sure both players have been scraped — use <strong>Scrape All Rounds</strong> on the home page to pull all available rounds.
+    </div>
+    {% endif %}
+  {% endif %}
+
+  <!-- ── All-Pairs Rankings ──────────────────────────────────────────── -->
+  {% if total_pairs %}
+  <div class="card mt-4">
+    <div class="card-header fw-semibold d-flex justify-content-between align-items-center flex-wrap gap-2">
+      Two-Man Best Ball Rankings
+      <span class="badge bg-secondary" id="pairs-badge">{{ total_pairs }} pairs · {{ cached_count }} round{% if cached_count != 1 %}s{% endif %}</span>
+    </div>
+    <div class="card-body">
+
+      <!-- Slider -->
+      <div class="d-flex align-items-center gap-3 mb-4 p-3 rounded" style="background:#f0f4f0">
+        <label class="fw-semibold small text-nowrap mb-0" for="minRoundsSlider">Min rounds together:</label>
+        <input type="range" class="form-range" id="minRoundsSlider" min="1" max="10" value="1" style="flex:1">
+        <span class="badge bg-primary fs-6 px-3" id="minRoundsVal">1</span>
+        <span class="text-muted small" id="filteredPairsCount"></span>
+      </div>
+
+      <!-- Net Rankings -->
+      <h6 class="fw-semibold mb-2">🏌️ Net Best Ball</h6>
+      <div class="row g-3 mb-3">
+        <div class="col-lg-6">
+          <h6 class="fw-semibold mb-2" style="font-size:.82rem">🥇 Top 20 — Best Avg</h6>
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0" style="font-size:.78rem">
+              <thead class="table-success"><tr>
+                <th class="text-center">#</th><th>Pair</th>
+                <th class="text-center">Avg</th><th class="text-center">Best</th><th class="text-center">Rnds</th>
+              </tr></thead>
+              <tbody id="net-top20-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="col-lg-6">
+          <h6 class="fw-semibold mb-2" style="font-size:.82rem">🔻 Bottom 20 — Worst Avg</h6>
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0" style="font-size:.78rem">
+              <thead class="table-danger"><tr>
+                <th class="text-center">#</th><th>Pair</th>
+                <th class="text-center">Avg</th><th class="text-center">Best</th><th class="text-center">Rnds</th>
+              </tr></thead>
+              <tbody id="net-bot20-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="row g-3 mb-4">
+        <div class="col-12">
+          <h6 class="fw-semibold mb-2" style="font-size:.82rem">⭐ Top 10 Best Single Net Rounds</h6>
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0" style="font-size:.78rem">
+              <thead class="table-warning"><tr>
+                <th class="text-center">#</th><th>Pair</th>
+                <th>Round</th><th class="text-center">Score</th><th class="text-center">Rnds Together</th>
+              </tr></thead>
+              <tbody id="net-best-rounds-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Gross Rankings -->
+      <hr class="my-3">
+      <h6 class="fw-semibold mb-2">⛳ Gross Best Ball</h6>
+      <div class="row g-3 mb-3">
+        <div class="col-lg-6">
+          <h6 class="fw-semibold mb-2" style="font-size:.82rem">🥇 Top 20 — Best Avg</h6>
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0" style="font-size:.78rem">
+              <thead class="table-success"><tr>
+                <th class="text-center">#</th><th>Pair</th>
+                <th class="text-center">Avg</th><th class="text-center">Best</th><th class="text-center">Rnds</th>
+              </tr></thead>
+              <tbody id="gross-top20-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="col-lg-6">
+          <h6 class="fw-semibold mb-2" style="font-size:.82rem">🔻 Bottom 20 — Worst Avg</h6>
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0" style="font-size:.78rem">
+              <thead class="table-danger"><tr>
+                <th class="text-center">#</th><th>Pair</th>
+                <th class="text-center">Avg</th><th class="text-center">Best</th><th class="text-center">Rnds</th>
+              </tr></thead>
+              <tbody id="gross-bot20-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="row g-3">
+        <div class="col-12">
+          <h6 class="fw-semibold mb-2" style="font-size:.82rem">⭐ Top 10 Best Single Gross Rounds</h6>
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0" style="font-size:.78rem">
+              <thead class="table-warning"><tr>
+                <th class="text-center">#</th><th>Pair</th>
+                <th>Round</th><th class="text-center">Score</th><th class="text-center">Rnds Together</th>
+              </tr></thead>
+              <tbody id="gross-best-rounds-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+{% if p1 and p2 and history %}
+{% set _net_tots   = history | map(attribute='net_tot')   | list %}
+{% set _gross_tots = history | map(attribute='gross_tot') | list %}
+{% set _n          = history | length %}
+{% set _avg_net    = (_net_tots   | sum) / _n %}
+{% set _avg_gross  = (_gross_tots | sum) / _n %}
+<script>
+const labels   = {{ history | map(attribute='label') | list | tojson }};
+const netTots  = {{ _net_tots  | tojson }};
+const grossTots= {{ _gross_tots | tojson }};
+const avgNet   = {{ "%.2f" | format(_avg_net) }};
+const avgGross = {{ "%.2f" | format(_avg_gross) }};
+
+// Shorten round labels to fit the chart (e.g. "Sat Mar 07 8:11 (...)" → "Mar 07")
+const shortLabels = labels.map(l => {
+  const m = l.match(/\b([A-Z][a-z]+)\s+(\d+)/);
+  return m ? `${m[1]} ${m[2]}` : l.slice(0, 10);
+});
+
+new Chart(document.getElementById('trendChart'), {
+  type: 'line',
+  data: {
+    labels: shortLabels,
+    datasets: [
+      {
+        label: 'Net BB',
+        data: netTots,
+        borderColor: '#198754',
+        backgroundColor: 'rgba(25,135,84,.12)',
+        tension: .3,
+        pointRadius: 4,
+        fill: true,
+      },
+      {
+        label: 'Gross BB',
+        data: grossTots,
+        borderColor: '#0d6efd',
+        backgroundColor: 'rgba(13,110,253,.08)',
+        tension: .3,
+        pointRadius: 4,
+        borderDash: [5,3],
+        fill: false,
+      },
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: {
+      legend: { position: 'top', labels: { font: { size: 11 } } },
+      tooltip: { callbacks: { title: (items) => labels[items[0].dataIndex] } },
+    },
+    scales: {
+      y: {
+        title: { display: true, text: 'Best Ball Total', font: { size: 11 } },
+        reverse: false,
+      },
+      x: { ticks: { font: { size: 10 } } },
+    },
+  },
+  plugins: [{
+    id: 'avg-lines',
+    afterDraw(chart) {
+      const ctx = chart.ctx;
+      const yScale = chart.scales.y;
+      const xLeft  = chart.chartArea.left;
+      const xRight = chart.chartArea.right;
+      [[avgNet, '#198754', 'Avg Net'], [avgGross, '#0d6efd', 'Avg Gross']].forEach(([val, color, lbl]) => {
+        const y = yScale.getPixelForValue(val);
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(xLeft, y);
+        ctx.lineTo(xRight, y);
+        ctx.stroke();
+        ctx.fillStyle = color;
+        ctx.font = '9px sans-serif';
+        ctx.fillText(lbl, xLeft + 3, y - 3);
+        ctx.restore();
+      });
+    }
+  }]
+});
+</script>
+{% endif %}
+
+{% if total_pairs %}
+<script>
+const NET_RANKING   = {{ net_ranking   | tojson }};
+const GROSS_RANKING = {{ gross_ranking | tojson }};
+const NET_BEST_ROUNDS   = {{ net_best_rounds   | tojson }};
+const GROSS_BEST_ROUNDS = {{ gross_best_rounds | tojson }};
+
+function pairLink(p1, p2) {
+  return `{{ url_for('wb_pair_history') }}?p1=${encodeURIComponent(p1)}&p2=${encodeURIComponent(p2)}`;
+}
+
+function avgRows(filtered, top, isTop) {
+  const rows = isTop ? filtered.slice(0, 20) : filtered.slice(-20).reverse();
+  const totalFiltered = filtered.length;
+  return rows.map((r, i) => {
+    const rank = isTop ? i + 1 : totalFiltered - i;
+    return `<tr>
+      <td class="text-center text-muted">${rank}</td>
+      <td style="font-size:.77rem"><a href="${pairLink(r.p1, r.p2)}" class="text-decoration-none">${r.p1} / ${r.p2}</a></td>
+      <td class="text-center fw-bold">${r.avg}</td>
+      <td class="text-center text-muted" title="${r.best_label}">${r.best}</td>
+      <td class="text-center text-muted">${r.rounds}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="5" class="text-center text-muted">No pairs meet this filter</td></tr>';
+}
+
+function bestRoundRows(allRounds, minR) {
+  const filtered = allRounds.filter(r => r.rounds >= minR).slice(0, 10);
+  return filtered.map((r, i) => `<tr>
+    <td class="text-center text-muted">${i + 1}</td>
+    <td style="font-size:.77rem"><a href="${pairLink(r.p1, r.p2)}" class="text-decoration-none">${r.p1} / ${r.p2}</a></td>
+    <td style="font-size:.72rem" class="text-muted">${r.label}</td>
+    <td class="text-center fw-bold">${r.score}</td>
+    <td class="text-center text-muted">${r.rounds}</td>
+  </tr>`).join('') || '<tr><td colspan="5" class="text-center text-muted">No rounds meet this filter</td></tr>';
+}
+
+function renderRankings() {
+  const minR = parseInt(document.getElementById('minRoundsSlider').value);
+  document.getElementById('minRoundsVal').textContent = minR;
+
+  const netF   = NET_RANKING.filter(r => r.rounds >= minR);
+  const grossF = GROSS_RANKING.filter(r => r.rounds >= minR);
+
+  document.getElementById('filteredPairsCount').textContent = `(${netF.length} pairs)`;
+
+  document.getElementById('net-top20-body').innerHTML   = avgRows(netF, true, true);
+  document.getElementById('net-bot20-body').innerHTML   = avgRows(netF, true, false);
+  document.getElementById('gross-top20-body').innerHTML = avgRows(grossF, true, true);
+  document.getElementById('gross-bot20-body').innerHTML = avgRows(grossF, true, false);
+
+  document.getElementById('net-best-rounds-body').innerHTML   = bestRoundRows(NET_BEST_ROUNDS, minR);
+  document.getElementById('gross-best-rounds-body').innerHTML = bestRoundRows(GROSS_BEST_ROUNDS, minR);
+}
+
+document.getElementById('minRoundsSlider').addEventListener('input', renderRankings);
+renderRankings();
+</script>
+{% endif %}
+{% endblock %}

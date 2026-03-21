@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+
+{% block title %}Wheel Bet — RBCC Golf Hub{% endblock %}
+
+{% block content %}
+  <div style="max-width:620px; margin: 0 auto;">
+
+    {% if error %}
+    <div class="alert alert-danger"><pre>{{ error }}</pre></div>
+    {% endif %}
+
+    <!-- ── Load rounds from Golf Genius ───────────────────────────────── -->
+    <div class="card mb-4">
+      <div class="card-header fw-semibold">Scrape a Round</div>
+      <div class="card-body">
+
+        <div class="mb-3">
+          <button type="button" class="btn btn-outline-success w-100" id="fetchBtn" onclick="fetchRounds()">
+            Load Available Rounds from Golf Genius
+          </button>
+          <div id="fetchStatus" class="form-text mt-1"></div>
+        </div>
+
+        <form method="POST" action="{{ url_for('wb_scrape') }}" id="scrapeForm" class="d-none" onsubmit="startScrape()">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Select Round</label>
+            <select name="round_value" id="roundSelect" class="form-select" required>
+              <option value="">— choose a round —</option>
+            </select>
+            <input type="hidden" name="round_label" id="roundLabel" value="" />
+          </div>
+          <button type="submit" id="scrapeBtn" class="btn btn-success w-100">
+            Scrape &amp; Calculate Wheels
+          </button>
+        </form>
+
+        <!-- Loading state (hidden until scrape starts) -->
+        <div id="loadingBox" class="d-none mt-3">
+          <div class="d-flex align-items-center gap-3 mb-2">
+            <div class="spinner-border text-success" role="status" style="width:1.5rem;height:1.5rem">
+              <span class="visually-hidden">Loading…</span>
+            </div>
+            <span id="loadingMsg" class="fw-semibold text-success">Logging in to Golf Genius…</span>
+          </div>
+          <div class="progress" style="height:6px">
+            <div id="loadingBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success"
+                 style="width:0%"></div>
+          </div>
+          <div class="form-text mt-1">This usually takes 30–60 seconds.</div>
+        </div>
+
+        <!-- Scrape All Rounds -->
+        <hr class="my-3" />
+        <button type="button" class="btn btn-outline-primary w-100" id="scrapeAllBtn" onclick="scrapeAllRounds()">
+          Scrape All Rounds (bulk)
+        </button>
+        <div id="scrapeAllBox" class="d-none mt-3">
+          <div class="d-flex align-items-center gap-2 mb-1">
+            <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+            <span id="scrapeAllMsg" class="small fw-semibold text-primary"></span>
+          </div>
+          <div class="progress mb-2" style="height:6px">
+            <div id="scrapeAllBar" class="progress-bar bg-primary" style="width:0%"></div>
+          </div>
+          <div id="scrapeAllLog" style="max-height:140px;overflow-y:auto;font-size:.78rem"></div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ── Pair History link ──────────────────────────────────────────── -->
+    <div class="card mb-4">
+      <div class="card-body d-flex justify-content-between align-items-center py-2">
+        <span class="text-muted small">Analyse a two-man pair across all cached rounds</span>
+        <a href="{{ url_for('wb_pair_history') }}" class="btn btn-sm btn-outline-success">Pair History →</a>
+      </div>
+    </div>
+
+    <!-- ── Previously cached rounds ──────────────────────────────────── -->
+    {% if cached_rounds %}
+    <div class="card">
+      <div class="card-header fw-semibold">Cached Rounds</div>
+      <ul class="list-group list-group-flush">
+        {% for r in cached_rounds %}
+        <li class="list-group-item d-flex justify-content-between align-items-center">
+          <span class="fw-semibold">{{ r.label }}</span>
+          <a href="{{ url_for('wb_dashboard', round_value=r.value) }}" class="btn btn-sm btn-success">Open</a>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+  </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  async function fetchRounds() {
+    const btn    = document.getElementById('fetchBtn');
+    const status = document.getElementById('fetchStatus');
+    const form   = document.getElementById('scrapeForm');
+    const sel    = document.getElementById('roundSelect');
+
+    btn.disabled = true;
+    btn.textContent = 'Loading… (this takes ~30s)';
+    status.textContent = 'Opening Golf Genius and logging in…';
+
+    try {
+      const resp = await fetch('{{ url_for("wb_fetch_rounds") }}');
+      const data = await resp.json();
+
+      if (data.error) {
+        status.textContent = 'Error: ' + data.error;
+        btn.disabled = false;
+        btn.textContent = 'Load Available Rounds from Golf Genius';
+        return;
+      }
+
+      sel.innerHTML = '<option value="">— choose a round —</option>';
+      for (const r of data.rounds) {
+        const opt = document.createElement('option');
+        opt.value = r.value;
+        opt.textContent = r.label;
+        sel.appendChild(opt);
+      }
+
+      form.classList.remove('d-none');
+      status.textContent = data.rounds.length + ' rounds loaded.';
+      btn.textContent = 'Reload Rounds';
+      btn.disabled = false;
+    } catch (e) {
+      status.textContent = 'Network error: ' + e;
+      btn.disabled = false;
+      btn.textContent = 'Load Available Rounds from Golf Genius';
+    }
+  }
+
+  // When round selection changes, update the hidden label field
+  document.getElementById('roundSelect').addEventListener('change', function() {
+    const opt = this.options[this.selectedIndex];
+    document.getElementById('roundLabel').value = opt.textContent;
+  });
+
+  function scrapeAllRounds() {
+    const btn = document.getElementById('scrapeAllBtn');
+    const box = document.getElementById('scrapeAllBox');
+    const msg = document.getElementById('scrapeAllMsg');
+    const bar = document.getElementById('scrapeAllBar');
+    const log = document.getElementById('scrapeAllLog');
+
+    btn.disabled = true;
+    box.classList.remove('d-none');
+    msg.textContent = 'Connecting to Golf Genius…';
+    log.innerHTML = '';
+
+    const es = new EventSource('{{ url_for("wb_scrape_all_stream") }}');
+    es.onmessage = function(e) {
+      const ev = JSON.parse(e.data);
+      if (ev.type === 'rounds_found') {
+        if (ev.to_scrape === 0) {
+          msg.textContent = `All ${ev.total} rounds already cached.`;
+        } else {
+          msg.textContent = `Found ${ev.total} rounds — scraping ${ev.to_scrape} new…`;
+        }
+      } else if (ev.type === 'start') {
+        const pct = Math.round(ev.done / ev.total * 100);
+        bar.style.width = pct + '%';
+        msg.textContent = `(${ev.done + 1}/${ev.total}) ${ev.round}…`;
+      } else if (ev.type === 'done') {
+        bar.style.width = Math.round(ev.done / ev.total * 100) + '%';
+        log.innerHTML += `<div class="text-success">✓ ${ev.round} &nbsp;<span class="text-muted">(${ev.players} players)</span></div>`;
+        log.scrollTop = log.scrollHeight;
+      } else if (ev.type === 'skip') {
+        log.innerHTML += `<div class="text-muted">– ${ev.round} &nbsp;(${ev.reason})</div>`;
+        log.scrollTop = log.scrollHeight;
+      } else if (ev.type === 'error') {
+        log.innerHTML += `<div class="text-danger">✗ ${ev.round}: ${ev.error}</div>`;
+        log.scrollTop = log.scrollHeight;
+      } else if (ev.type === 'complete') {
+        es.close();
+        bar.style.width = '100%';
+        msg.textContent = 'All done! Reloading page…';
+        setTimeout(() => location.reload(), 1500);
+      } else if (ev.type === 'fatal_error') {
+        es.close();
+        msg.textContent = 'Error: ' + ev.error;
+        msg.className = 'small fw-semibold text-danger';
+        btn.disabled = false;
+      }
+    };
+    es.onerror = function() {
+      es.close();
+      msg.textContent = 'Connection lost. Check server logs.';
+      msg.className = 'small fw-semibold text-danger';
+      btn.disabled = false;
+    };
+  }
+
+  function startScrape() {
+    document.getElementById('scrapeBtn').disabled = true;
+    document.getElementById('scrapeBtn').textContent = 'Starting…';
+    document.getElementById('loadingBox').classList.remove('d-none');
+
+    const steps = [
+      { pct: 10, msg: 'Logging in to Golf Genius…',       delay: 0 },
+      { pct: 30, msg: 'Navigating to round results…',     delay: 6000 },
+      { pct: 55, msg: 'Expanding score details…',         delay: 14000 },
+      { pct: 75, msg: 'Extracting hole-by-hole scores…',  delay: 22000 },
+      { pct: 90, msg: 'Crunching wheel bet math…',        delay: 32000 },
+    ];
+
+    const bar = document.getElementById('loadingBar');
+    const msg = document.getElementById('loadingMsg');
+
+    steps.forEach(({ pct, msg: text, delay }) => {
+      setTimeout(() => {
+        bar.style.width = pct + '%';
+        msg.textContent = text;
+      }, delay);
+    });
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,263 @@
+{% extends "base.html" %}
+
+{% block title %}League Standings — RBCC Golf Hub{% endblock %}
+
+{% block extra_head %}
+<style>
+  .net-positive { color: #198754; font-weight: 600; }
+  .net-negative { color: #dc3545; font-weight: 600; }
+  th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+  th.sortable::after { content: ' ⇅'; opacity: .4; font-size: .8em; }
+  th.sort-asc::after  { content: ' ↑'; opacity: 1; }
+  th.sort-desc::after { content: ' ↓'; opacity: 1; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print">
+  <div>
+    <h4 class="mb-0 fw-bold">💰 RUMBLERS League Standings</h4>
+    {% if data %}
+    <p class="mb-0 text-muted small">
+      Last updated: {{ data.scraped_at[:10] }}
+      &nbsp;·&nbsp; {{ data.player_count }} players
+      &nbsp;·&nbsp; ${{ data.purse_per_round }}/round entry
+    </p>
+    {% endif %}
+  </div>
+  <a href="{{ url_for('index') }}" class="btn btn-sm btn-outline-secondary">← Home</a>
+</div>
+
+<!-- ── Scrape control ─────────────────────────────────────────────────────── -->
+<div class="card mb-4">
+  <div class="card-header fw-semibold">Update Standings</div>
+  <div class="card-body">
+    <button id="scrapeBtn" class="btn btn-success" onclick="startScrape()">
+      Scrape Latest from Golf Genius
+    </button>
+    <span class="text-muted small ms-3">Takes ~8–12 minutes (visits each player's page)</span>
+
+    <div id="scrapeBox" class="d-none mt-3">
+      <div class="d-flex align-items-center gap-3 mb-2">
+        <div class="spinner-border text-success" role="status" style="width:1.4rem;height:1.4rem">
+          <span class="visually-hidden">Loading…</span>
+        </div>
+        <span id="scrapeMsg" class="fw-semibold text-success small"></span>
+      </div>
+      <div class="progress mb-2" style="height:6px">
+        <div id="scrapeBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success"
+             style="width:0%"></div>
+      </div>
+      <div id="scrapeLog" class="text-muted" style="font-size:.75rem;max-height:100px;overflow-y:auto"></div>
+    </div>
+  </div>
+</div>
+
+{% if data and data.players %}
+{% set players = data.players %}
+{% set total_money = players | map(attribute='money') | sum %}
+
+<!-- ── Summary cards ─────────────────────────────────────────────────────── -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card text-center py-3">
+      <div class="fw-bold fs-4">{{ data.player_count }}</div>
+      <div class="text-muted small">Players</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center py-3">
+      <div class="fw-bold fs-4 text-success">${{ "%.2f" | format(total_money) }}</div>
+      <div class="text-muted small">Total Money Won</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center py-3">
+      <div class="fw-bold fs-4">${{ "%.2f" | format(total_money / data.player_count) }}</div>
+      <div class="text-muted small">Avg per Player</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center py-3">
+      <div class="fw-bold fs-4">{{ players | map(attribute='rounds_played') | sum }}</div>
+      <div class="text-muted small">Total Rounds</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Search ─────────────────────────────────────────────────────────────── -->
+<div class="mb-3">
+  <input type="text" id="searchInput" class="form-control form-control-sm"
+         placeholder="Search player…" oninput="filterTable()" style="max-width:280px">
+</div>
+
+<!-- ── Standings table ───────────────────────────────────────────────────── -->
+<div class="card">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-sm table-bordered table-hover mb-0" id="standingsTable" style="font-size:.82rem">
+        <thead class="table-dark">
+          <tr>
+            <th class="text-center" style="width:3rem">#</th>
+            <th class="sortable" data-col="name" data-dir="asc">Player</th>
+            <th class="sortable text-end" data-col="money" data-dir="desc">Money Won</th>
+            <th class="sortable text-center" data-col="rounds_played" data-dir="desc">Rnds</th>
+            <th class="sortable text-end" data-col="purse_entered" data-dir="desc">Purse In</th>
+            <th class="sortable text-end" data-col="net" data-dir="desc">Net</th>
+            <th class="sortable text-center" data-col="last_played" data-dir="desc">Last Played</th>
+          </tr>
+        </thead>
+        <tbody id="standingsTbody">
+          {% for p in players %}
+          {% set net = p.money - p.purse_entered %}
+          <tr data-name="{{ p.name | lower }}"
+              data-money="{{ p.money }}"
+              data-rounds="{{ p.rounds_played }}"
+              data-purse="{{ p.purse_entered }}"
+              data-net="{{ net }}"
+              data-last="{{ p.last_played }}">
+            <td class="text-center text-muted">{{ loop.index }}</td>
+            <td>{{ p.name }}</td>
+            <td class="text-end fw-semibold text-success">{{ p.money_display }}</td>
+            <td class="text-center">{{ p.rounds_played }}</td>
+            <td class="text-end text-muted">{{ p.purse_display }}</td>
+            <td class="text-end {% if net >= 0 %}net-positive{% else %}net-negative{% endif %}">
+              {% if net >= 0 %}+{% endif %}${{ "%.2f" | format(net | abs) if net < 0 else "%.2f" | format(net) }}
+            </td>
+            <td class="text-center text-muted" style="font-size:.75rem">{{ p.last_played or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<div id="noResults" class="text-center text-muted py-3 d-none">No players match your search.</div>
+
+{% else %}
+<div class="alert alert-info">
+  No data yet. Click <strong>Scrape Latest from Golf Genius</strong> above to pull the current standings.
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// ── Scrape SSE ──────────────────────────────────────────────────────────────
+function startScrape() {
+  const btn    = document.getElementById('scrapeBtn');
+  const box    = document.getElementById('scrapeBox');
+  const msg    = document.getElementById('scrapeMsg');
+  const bar    = document.getElementById('scrapeBar');
+  const log    = document.getElementById('scrapeLog');
+
+  btn.disabled = true;
+  box.classList.remove('d-none');
+  msg.textContent = 'Starting…';
+
+  const es = new EventSource("{{ url_for('ps_scrape_stream') }}");
+
+  es.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+
+    if (ev.type === 'status') {
+      msg.textContent = ev.message;
+    } else if (ev.type === 'player') {
+      msg.textContent = ev.message;
+      if (ev.total) bar.style.width = Math.round((ev.current / ev.total) * 100) + '%';
+      const li = document.createElement('div');
+      li.textContent = ev.message;
+      log.appendChild(li);
+      log.scrollTop = log.scrollHeight;
+    } else if (ev.type === 'warning') {
+      const li = document.createElement('div');
+      li.className = 'text-warning';
+      li.textContent = '⚠ ' + ev.message;
+      log.appendChild(li);
+    } else if (ev.type === 'complete') {
+      es.close();
+      msg.textContent = ev.message;
+      bar.style.width = '100%';
+      bar.classList.remove('progress-bar-animated');
+      setTimeout(() => window.location.reload(), 1500);
+    } else if (ev.type === 'fatal_error') {
+      es.close();
+      msg.textContent = 'Error: ' + ev.error;
+      msg.classList.add('text-danger');
+      bar.classList.add('bg-danger');
+      btn.disabled = false;
+    }
+  };
+
+  es.onerror = () => {
+    es.close();
+    msg.textContent = 'Connection lost.';
+    btn.disabled = false;
+  };
+}
+
+// ── Client-side sort & filter ───────────────────────────────────────────────
+{% if data and data.players %}
+let sortCol = 'money';
+let sortDir = 'desc';
+
+function getVal(row, col) {
+  const map = {
+    name:          () => row.dataset.name,
+    money:         () => parseFloat(row.dataset.money),
+    rounds_played: () => parseInt(row.dataset.rounds),
+    purse_entered: () => parseFloat(row.dataset.purse),
+    net:           () => parseFloat(row.dataset.net),
+    last_played:   () => row.dataset.last || '',
+  };
+  return map[col] ? map[col]() : '';
+}
+
+function sortRows() {
+  const tbody = document.getElementById('standingsTbody');
+  const rows  = Array.from(tbody.querySelectorAll('tr'));
+  rows.sort((a, b) => {
+    let va = getVal(a, sortCol), vb = getVal(b, sortCol);
+    if (typeof va === 'string') { va = va.toLowerCase(); vb = vb.toLowerCase(); }
+    if (va < vb) return sortDir === 'asc' ? -1 : 1;
+    if (va > vb) return sortDir === 'asc' ? 1 : -1;
+    return 0;
+  });
+  rows.forEach((r, i) => { r.querySelector('td').textContent = i + 1; tbody.appendChild(r); });
+
+  document.querySelectorAll('th.sortable').forEach(th => {
+    th.classList.remove('sort-asc', 'sort-desc');
+    if (th.dataset.col === sortCol) th.classList.add(sortDir === 'asc' ? 'sort-asc' : 'sort-desc');
+  });
+}
+
+function filterTable() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  const tbody = document.getElementById('standingsTbody');
+  let visible = 0;
+  tbody.querySelectorAll('tr').forEach(row => {
+    const show = !q || row.dataset.name.includes(q);
+    row.style.display = show ? '' : 'none';
+    if (show) visible++;
+  });
+  document.getElementById('noResults').classList.toggle('d-none', visible > 0);
+}
+
+document.querySelectorAll('th.sortable').forEach(th => {
+  th.addEventListener('click', () => {
+    const col = th.dataset.col;
+    if (col === sortCol) {
+      sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      sortCol = col;
+      sortDir = th.dataset.dir || 'desc';
+    }
+    sortRows();
+  });
+});
+
+// Mark initial sort column
+document.querySelector(`th[data-col="${sortCol}"]`)?.classList.add('sort-desc');
+{% endif %}
+</script>
+{% endblock %}

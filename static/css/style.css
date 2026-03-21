@@ -1,0 +1,267 @@
+/* ==========================================================================
+   RBCC Golf Hub — Custom Styles
+   Color scheme: dark green #1a472a navbar, gold #d4a843 accents
+   ========================================================================== */
+
+/* ---- CSS variables ---- */
+:root {
+  --golf-green: #1a472a;
+  --golf-green-mid: #2d6a4f;
+  --golf-green-light: #52b788;
+  --golf-gold: #d4a843;
+  --golf-gold-light: #f0c96b;
+  --score-under: #198754;
+  --score-over: #dc3545;
+  --score-even: #212529;
+}
+
+/* ---- Body ---- */
+body {
+  background-color: #f8f9fa;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+main.container-fluid {
+  flex: 1 0 auto;
+}
+
+/* ---- Navbar ---- */
+#main-navbar {
+  background-color: var(--golf-green) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+#main-navbar .navbar-brand {
+  font-size: 1.25rem;
+  letter-spacing: 0.01em;
+  color: var(--golf-gold) !important;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.3);
+}
+
+#main-navbar .nav-link {
+  color: rgba(255, 255, 255, 0.88) !important;
+  transition: color 0.15s ease;
+}
+
+#main-navbar .nav-link:hover,
+#main-navbar .nav-link.active {
+  color: var(--golf-gold) !important;
+}
+
+#main-navbar .nav-link.disabled,
+#main-navbar .nav-link.disabled:hover {
+  color: rgba(255, 255, 255, 0.4) !important;
+  cursor: not-allowed;
+}
+
+/* ---- Golf-branded buttons ---- */
+.btn-golf {
+  background-color: var(--golf-green);
+  border-color: var(--golf-green);
+  color: #fff;
+}
+
+.btn-golf:hover,
+.btn-golf:focus {
+  background-color: var(--golf-green-mid);
+  border-color: var(--golf-green-mid);
+  color: #fff;
+}
+
+.btn-outline-golf {
+  background-color: transparent;
+  border-color: var(--golf-green);
+  color: var(--golf-green);
+}
+
+.btn-outline-golf:hover,
+.btn-outline-golf:focus {
+  background-color: var(--golf-green);
+  border-color: var(--golf-green);
+  color: #fff;
+}
+
+/* ---- Gold text utility ---- */
+.text-gold {
+  color: var(--golf-gold) !important;
+}
+
+.bg-golf {
+  background-color: var(--golf-green) !important;
+  color: #fff;
+}
+
+/* ---- Score coloring ---- */
+.score-under {
+  color: var(--score-under);
+  font-weight: 700;
+}
+
+.score-over {
+  color: var(--score-over);
+}
+
+.score-even {
+  color: var(--score-even);
+}
+
+/* ---- Feature cards (home page) ---- */
+.feature-card {
+  border: 2px solid transparent;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+  cursor: pointer;
+}
+
+.feature-card:hover {
+  border-color: var(--golf-green);
+  box-shadow: 0 6px 20px rgba(26, 71, 42, 0.18) !important;
+  transform: translateY(-3px);
+}
+
+.feature-card-disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.feature-card-disabled:hover {
+  border-color: transparent;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.08) !important;
+  transform: none;
+}
+
+.feature-icon {
+  font-size: 2.8rem;
+  color: var(--golf-green);
+  line-height: 1;
+}
+
+/* ---- Tournament list cards ---- */
+.tournament-list-card {
+  transition: box-shadow 0.2s ease;
+}
+
+.tournament-list-card:hover {
+  box-shadow: 0 4px 16px rgba(26, 71, 42, 0.15) !important;
+}
+
+/* ---- Nav tabs (dashboard) ---- */
+.nav-tabs .nav-link {
+  color: var(--golf-green);
+  font-weight: 500;
+}
+
+.nav-tabs .nav-link.active {
+  color: var(--golf-green);
+  border-bottom: 3px solid var(--golf-green);
+  font-weight: 700;
+}
+
+.nav-tabs .nav-link:hover:not(.active) {
+  background-color: rgba(26, 71, 42, 0.06);
+}
+
+/* ---- Scorecard table ---- */
+.scorecard-table th,
+.scorecard-table td {
+  font-size: 0.82rem;
+  padding: 0.3rem 0.4rem;
+  white-space: nowrap;
+}
+
+/* ---- Leaderboard table ---- */
+#leaderboard-table thead th {
+  font-size: 0.85rem;
+}
+
+/* ---- Footer ---- */
+.footer {
+  background-color: var(--golf-green);
+  flex-shrink: 0;
+  margin-top: 2rem;
+}
+
+.footer .text-muted {
+  color: rgba(255, 255, 255, 0.6) !important;
+}
+
+/* ---- Helper: remove border-bottom on last child ---- */
+.last-no-border:last-child {
+  border-bottom: none !important;
+}
+
+/* ---- DataTables overrides ---- */
+.dataTables_wrapper .dataTables_filter,
+.dataTables_wrapper .dataTables_length {
+  margin-bottom: 0.5rem;
+}
+
+/* ---- Mobile adjustments ---- */
+@media (max-width: 576px) {
+  .scorecard-table th,
+  .scorecard-table td {
+    font-size: 0.72rem;
+    padding: 0.25rem 0.3rem;
+  }
+
+  #leaderboard-table td,
+  #leaderboard-table th {
+    font-size: 0.8rem;
+    padding: 0.3rem 0.4rem;
+  }
+
+  .feature-icon {
+    font-size: 2rem;
+  }
+
+  h2.fw-bold {
+    font-size: 1.4rem;
+  }
+
+  .nav-tabs .nav-link {
+    font-size: 0.82rem;
+    padding: 0.4rem 0.6rem;
+  }
+
+  .btn-golf,
+  .btn-outline-golf {
+    font-size: 0.85rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .table-responsive {
+    font-size: 0.85rem;
+  }
+}
+
+/* ---- Print styles ---- */
+@media print {
+  #main-navbar,
+  .footer,
+  .btn,
+  form,
+  .nav-tabs,
+  .breadcrumb {
+    display: none !important;
+  }
+
+  body {
+    background: white;
+  }
+
+  .card {
+    box-shadow: none !important;
+    border: 1px solid #dee2e6 !important;
+  }
+
+  .tab-pane {
+    display: block !important;
+    opacity: 1 !important;
+  }
+
+  .score-under { color: #198754 !important; }
+  .score-over  { color: #dc3545 !important; }
+}
