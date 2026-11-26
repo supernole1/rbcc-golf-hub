@@ -9,7 +9,11 @@ import os
 import re
 from datetime import datetime, timezone
 
+from bs4 import BeautifulSoup
 from playwright.async_api import async_playwright
+
+BASE_URL = "https://www.golfgenius.com"
+COURSE_PAR = 72
 
 
 async def scrape_tournament(tournament_config: dict, output_dir: str) -> dict:
@@ -24,7 +28,8 @@ async def scrape_tournament(tournament_config: dict, output_dir: str) -> dict:
         The saved data dict.
     """
     ggid = tournament_config["ggid"]
-    start_url = f"https://www.golfgenius.com/ggid/{ggid}"
+    # Use the direct results page URL if provided; GGID redirect lands on tee sheet
+    start_url = tournament_config.get("results_page_url") or f"https://www.golfgenius.com/ggid/{ggid}"
 
     print(f"[scraper] Starting scrape for {tournament_config['name']} (GGID: {ggid})")
     print(f"[scraper] Start URL: {start_url}")
@@ -33,7 +38,7 @@ async def scrape_tournament(tournament_config: dict, output_dir: str) -> dict:
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(
-            headless=True,
+            headless=False,
             args=[
                 "--no-sandbox",
                 "--disable-setuid-sandbox",
@@ -97,53 +102,21 @@ async def scrape_tournament(tournament_config: dict, output_dir: str) -> dict:
         if course_pars:
             print(f"[scraper] Pars extracted: {course_pars}")
 
-        # Try to extract teams/leaderboard
-        teams = []
-
-        # First: try to find results iframes and scrape them
-        iframe_teams = await _try_scrape_iframes(page, context)
-        if iframe_teams:
-            print(f"[scraper] Extracted {len(iframe_teams)} teams from iframe(s)")
-            teams = iframe_teams
-        else:
-            # Try to parse directly from main page HTML
-            teams = _extract_teams_from_html(page_content)
-            if teams:
-                print(f"[scraper] Extracted {len(teams)} teams from main page HTML")
-            else:
-                print("[scraper] No team data found on page.")
-
-        # If no teams and status is pre-tournament, try roster
-        if not teams and status == "pre_tournament":
-            roster_teams = _extract_roster(page_content)
-            if roster_teams:
-                print(f"[scraper] Extracted {len(roster_teams)} teams from roster")
-                teams = roster_teams
-
-        # Determine final status
-        if teams:
-            has_scores = any(
-                team.get("rounds") and any(
-                    r.get("net_total") is not None or r.get("scores")
-                    for r in team["rounds"].values()
-                )
-                for team in teams
-            )
-            if has_scores:
-                status = "in_progress" if status != "complete" else "complete"
-            else:
-                status = "pre_tournament"
-        else:
-            # No teams found — if tee sheet widget will be scraped, call it pre_tournament
-            status = "pre_tournament"
-
-        # Scrape tee sheet if widget URL is configured
-        tee_sheet = {}
-        widget_url = tournament_config.get("tee_sheet_widget_url")
-        if widget_url:
-            tee_sheet = await _scrape_tee_sheet(context, widget_url)
+        # Extract teams from flight links in the results iframe
+        teams = await _try_scrape_iframes(page, context, tournament_config)
+        print(f"[scraper] Extracted {len(teams)} teams from iframe(s)")
 
         await browser.close()
+
+    # Determine status
+    if teams:
+        has_scores = any(
+            any(r.get("net_total") is not None for r in team.get("rounds", {}).values())
+            for team in teams
+        )
+        status = "in_progress" if has_scores else "pre_tournament"
+    else:
+        status = "pre_tournament"
 
     data = {
         "tournament_name": tournament_config["name"],
@@ -155,7 +128,7 @@ async def scrape_tournament(tournament_config: dict, output_dir: str) -> dict:
         "course_pars": course_pars,
         "rounds_config": tournament_config.get("rounds", []),
         "teams": teams,
-        "tee_sheet": tee_sheet,
+        "tee_sheet": {},
     }
 
     out_path = os.path.join(output_dir, "tournament_data.json")
@@ -212,60 +185,436 @@ def _extract_course_pars(html: str) -> list[int]:
     return []
 
 
-async def _try_scrape_iframes(page, context) -> list[dict]:
-    """Try to find tournament widget iframes and extract data from them."""
-    teams = []
+async def _try_scrape_iframes(page, context, tournament_config: dict = None) -> list[dict]:
+    """
+    Phase 1 (Playwright): load widget, click each flight link, extract team
+    standings (positions, aggregate IDs) from the DOM as JSON — no scorecard
+    loading in the browser.
 
-    # Collect all iframe src attributes
+    Phase 2 (urllib): fetch each team's detail page directly with a plain HTTP
+    GET (GolfGenius serves full HTML to a spoofed browser User-Agent without
+    needing a session cookie) and parse scorecards from the response.
+    """
+    SPEC_ID = (tournament_config or {}).get("tournament_spec_id", "12437492840592853476")
+    COURSE_PAR = 72
+
+    # --- Phase 1: collect team standings from widget ---
     iframe_srcs = await page.evaluate("""
         () => Array.from(document.querySelectorAll('iframe'))
                    .map(f => f.src || f.getAttribute('src') || '')
                    .filter(s => s.length > 0)
     """)
-
     print(f"[scraper] Found {len(iframe_srcs)} iframe(s): {iframe_srcs}")
 
-    for src in iframe_srcs:
-        if not src.startswith("http"):
-            continue
-        if any(kw in src.lower() for kw in ["tournament_results", "widgets", "leaderboard", "scores", "results", "gg"]):
-            print(f"[scraper] Scraping iframe: {src}")
-            try:
-                iframe_page = await context.new_page()
-                await iframe_page.set_extra_http_headers({
-                    "User-Agent": (
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                        "AppleWebKit/537.36 (KHTML, like Gecko) "
-                        "Chrome/121.0.0.0 Safari/537.36"
-                    ),
-                })
-                await iframe_page.goto(src, wait_until="domcontentloaded", timeout=20000)
-                await iframe_page.wait_for_timeout(2000)
-                iframe_html = await iframe_page.content()
-                extracted = _extract_teams_from_html(iframe_html)
-                await iframe_page.close()
-                if extracted:
-                    teams.extend(extracted)
-            except Exception as e:
-                print(f"[scraper] Error scraping iframe {src}: {e}")
+    widget_src = next(
+        (s for s in iframe_srcs
+         if s.startswith("http") and any(kw in s.lower() for kw in ["tournament_results", "widgets", "results"])),
+        None
+    )
+    if not widget_src:
+        print("[scraper] No results widget iframe found")
+        return []
 
-    # Also try Playwright's built-in frame access
-    if not teams:
-        for frame in page.frames:
-            if frame == page.main_frame:
+    print(f"[scraper] Opening widget iframe: {widget_src}")
+    iframe_page = await context.new_page()
+    await iframe_page.set_extra_http_headers({
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/121.0.0.0 Safari/537.36"
+        ),
+    })
+
+    # teams_by_id preserves insertion order and prevents duplicates when the
+    # accordion keeps earlier flights visible while adding new ones.
+    teams_by_id: dict[str, dict] = {}
+
+    try:
+        await iframe_page.goto(widget_src, wait_until="domcontentloaded", timeout=20000)
+        await iframe_page.wait_for_timeout(2000)
+
+        # Collect flight metadata before any clicking (handles go stale)
+        raw_links = await iframe_page.query_selector_all(
+            f"a.expand-tournament[data-tournament-spec-id='{SPEC_ID}']"
+        )
+        if not raw_links:
+            raw_links = await iframe_page.query_selector_all("a.expand-tournament")
+
+        flights = []
+        for el in raw_links:
+            flights.append({
+                "name":     (await el.inner_text()).strip(),
+                "event_id": await el.get_attribute("data-tournament-event-id"),
+            })
+        print(f"[scraper] Found {len(flights)} flight links: {[f['name'] for f in flights]}")
+
+        for fd in flights:
+            flight_name = fd["name"]
+            event_id    = fd["event_id"]
+
+            selector = f"a.expand-tournament[data-tournament-event-id='{event_id}']"
+            flight_link = await iframe_page.query_selector(selector)
+            if not flight_link:
+                print(f"[scraper]   WARNING: could not find link for {flight_name}")
                 continue
-            frame_url = frame.url
-            if any(kw in frame_url.lower() for kw in ["tournament", "leaderboard", "results", "widget", "gg"]):
+
+            print(f"[scraper]   {flight_name}: clicking flight link...")
+            await flight_link.click()
+            try:
+                await iframe_page.wait_for_selector("tr.aggregate-row", timeout=10000)
+            except Exception:
+                print(f"[scraper]   WARNING: no aggregate-rows appeared for {flight_name}")
+                continue
+            await iframe_page.wait_for_timeout(1000)
+
+            # Extract team rows as JSON — no HTML serialisation, no scorecard
+            # loading.  Only rows with aggregate IDs we haven't seen yet are
+            # new to this flight (handles accordion-style accumulation).
+            seen_ids = list(teams_by_id.keys())
+            new_rows = await iframe_page.evaluate(
+                """(seenIds) => {
+                    const seen = new Set(seenIds);
+                    return Array.from(
+                        document.querySelectorAll('tr.aggregate-row')
+                    ).filter(tr => {
+                        const id = tr.getAttribute('data-aggregate-id') || '';
+                        return id && !seen.has(id);
+                    }).map(tr => {
+                        const posTd  = tr.querySelector('td.pos');
+                        const scoreTd = tr.querySelector('td.score');
+                        const roundTds = Array.from(
+                            tr.querySelectorAll('td.past_round_total')
+                        );
+                        return {
+                            agg_id:    tr.getAttribute('data-aggregate-id') || '',
+                            team_name: (tr.getAttribute('data-aggregate-name') || '').trim(),
+                            pos:       posTd  ? posTd.innerText.trim()  : '?',
+                            to_par:    scoreTd ? scoreTd.innerText.trim() : '',
+                            r1_raw:    roundTds[0] ? roundTds[0].innerText.trim() : '',
+                            r2_raw:    roundTds[1] ? roundTds[1].innerText.trim() : '',
+                        };
+                    });
+                }""",
+                seen_ids
+            )
+
+            def safe_int(s):
+                if not s:
+                    return None
                 try:
-                    frame_html = await frame.content()
-                    extracted = _extract_teams_from_html(frame_html)
-                    if extracted:
-                        print(f"[scraper] Extracted {len(extracted)} teams from frame: {frame_url}")
-                        teams.extend(extracted)
-                except Exception as e:
-                    print(f"[scraper] Error reading frame {frame_url}: {e}")
+                    return int(s.strip().replace("+", "").replace("E", "0"))
+                except ValueError:
+                    return None
+
+            for row in new_rows:
+                agg_id = row["agg_id"]
+                if not agg_id or not row["team_name"]:
+                    continue
+                r1_raw = safe_int(row["r1_raw"])
+                r2_raw = safe_int(row["r2_raw"])
+                teams_by_id[agg_id] = {
+                    "pos":          row["pos"],
+                    "team_name":    row["team_name"],
+                    "aggregate_id": agg_id,
+                    "to_par":       safe_int(row["to_par"]),
+                    "R1":           r1_raw,
+                    "R2":           r2_raw,
+                    "flight":       flight_name,
+                    "players":      _parse_player_names(row["team_name"]),
+                    "rounds":       {},
+                }
+
+            print(f"[scraper]   {flight_name}: +{len(new_rows)} teams "
+                  f"(total so far: {len(teams_by_id)})")
+
+    except Exception as e:
+        print(f"[scraper] Error during standings scrape: {e}")
+    finally:
+        await iframe_page.close()
+
+    teams = list(teams_by_id.values())
+    print(f"[scraper] Phase 1 complete: {len(teams)} teams across all flights")
+
+    # --- Phase 2: fetch detail pages directly via HTTP ---
+    await _fetch_all_detail_pages(teams, COURSE_PAR)
 
     return teams
+
+
+def _fetch_url(url: str) -> str:
+    """Synchronous HTTP GET with a spoofed browser User-Agent."""
+    import urllib.request
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/121.0.0.0 Safari/537.36"
+            ),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+    except Exception as e:
+        print(f"[scraper]   HTTP error fetching {url}: {e}")
+        return ""
+
+
+async def _fetch_all_detail_pages(teams: list[dict], course_par: int = 72,
+                                   concurrency: int = 8) -> None:
+    """
+    Fetch /tournaments2/details/{agg_id} for every team concurrently,
+    parse scorecards, and attach them to team["rounds"] in-place.
+    """
+    sem = asyncio.Semaphore(concurrency)
+
+    async def fetch_one(team: dict) -> None:
+        agg_id = team.get("aggregate_id", "")
+        if not agg_id:
+            return
+        url = f"{BASE_URL}/tournaments2/details/{agg_id}"
+        async with sem:
+            html = await asyncio.to_thread(_fetch_url, url)
+        if not html:
+            return
+        detail_rounds = _parse_team_detail(html)
+        if detail_rounds:
+            team["rounds"] = _build_rounds(detail_rounds)
+            for rdata in team["rounds"].values():
+                for j, p in enumerate(rdata.get("players", [])):
+                    p["role"] = "A" if j == 0 else "B"
+
+    await asyncio.gather(*[fetch_one(t) for t in teams])
+    scored = sum(1 for t in teams if t.get("rounds"))
+    print(f"[scraper] Phase 2 complete: {scored}/{len(teams)} teams have scorecard data")
+
+
+def _extract_teams_from_standings_html(html: str, flight_name: str, course_par: int = 72) -> list[dict]:
+    """
+    Parse GolfGenius aggregate-row standings into team dicts.
+    Each team gets: pos, team_name, players, flight, rounds{R1,R2}.
+    net_total is stored as to-par (raw_net - course_par).
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    teams = []
+
+    def safe_int(s):
+        if not s:
+            return None
+        s = s.strip().replace("+", "")
+        try:
+            return int(s)
+        except ValueError:
+            return None
+
+    for tr in soup.find_all("tr", class_=re.compile(r"aggregate-row")):
+        agg_id    = tr.get("data-aggregate-id", "")
+        team_name = tr.get("data-aggregate-name", "").strip()
+        if not team_name:
+            continue
+
+        pos_td  = tr.find("td", class_="pos")
+        pos     = pos_td.get_text(strip=True) if pos_td else "?"
+
+        # Per-round net scores (raw, e.g. 64)
+        round_tds = tr.find_all("td", class_=re.compile(r"past_round_total"))
+        r1_raw = safe_int(round_tds[0].get_text()) if len(round_tds) > 0 else None
+        r2_raw = safe_int(round_tds[1].get_text()) if len(round_tds) > 1 else None
+
+        # Convert raw net → to-par
+        r1_net = (r1_raw - course_par) if r1_raw is not None else None
+        r2_net = (r2_raw - course_par) if r2_raw is not None else None
+
+        # Overall to-par from score column
+        score_td = tr.find("td", class_=re.compile(r"\bscore\b"))
+        to_par_str = score_td.get_text(strip=True) if score_td else ""
+        to_par = safe_int(to_par_str.replace("E", "0")) if to_par_str else None
+
+        # Build players from team name (e.g. "Smith, J + Jones, B")
+        players = _parse_player_names(team_name)
+
+        teams.append({
+            "pos":          pos,
+            "team_name":    team_name,
+            "aggregate_id": agg_id,
+            "to_par":       to_par,
+            "flight":       flight_name,
+            "players":      players,
+            "rounds":       {},  # filled below from inline detail tables
+        })
+
+    # Parse inline detail tables — each appears after its aggregate-row in the DOM
+    # Map aggregate_id -> team for quick lookup
+    team_map = {t["aggregate_id"]: t for t in teams if t["aggregate_id"]}
+
+    # Find all detail tables; each is associated with the nearest preceding aggregate-row
+    all_rows = soup.find_all(["tr", "table"])
+    last_agg_id = None
+    for el in soup.find_all(True):
+        if el.name == "tr" and el.get("data-aggregate-id"):
+            last_agg_id = el.get("data-aggregate-id")
+        elif el.name == "table" and "detail_table" in el.get("class", []):
+            if last_agg_id and last_agg_id in team_map:
+                team = team_map[last_agg_id]
+                detail_rounds = _parse_detail_table(el)
+                if detail_rounds:
+                    team["rounds"] = _build_rounds(detail_rounds)
+                    # Assign player roles
+                    for rdata in team["rounds"].values():
+                        for j, p in enumerate(rdata.get("players", [])):
+                            p["role"] = "A" if j == 0 else "B"
+
+    return teams
+
+
+def _parse_team_detail(html: str) -> list[dict]:
+    """Parse a GolfGenius team detail page HTML; returns list of round dicts."""
+    soup = BeautifulSoup(html, "html.parser")
+    table = soup.find("table", class_="detail_table")
+    if not table:
+        return []
+    return _parse_detail_table(table)
+
+
+def _parse_detail_table(table) -> list[dict]:
+    """Parse a detail_table BeautifulSoup element into round dicts."""
+    rounds, current = [], None
+    for tr in table.find_all("tr"):
+        cls = " ".join(tr.get("class", []))
+        text = tr.get_text(separator=" ", strip=True)
+
+        if "header_row" in cls:
+            strong = tr.find("strong")
+            if strong:
+                if current is not None:
+                    rounds.append(current)
+                current = {
+                    "date": strong.get_text(strip=True),
+                    "players": [],
+                    "team_net_per_hole": [],
+                    "to_par_per_hole": [],
+                    "completed": False,
+                }
+            continue
+
+        if current is None:
+            continue
+
+        if "net-line" in cls or tr.get("data-net-name"):
+            current["players"].append(_parse_player_row(tr))
+        elif "Net Score" in text:
+            current["team_net_per_hole"] = _parse_score_cells(tr)
+        elif "To Par" in text:
+            current["to_par_per_hole"] = _parse_score_cells(tr)
+
+    if current is not None:
+        rounds.append(current)
+
+    for r in rounds:
+        r["completed"] = any(p.get("has_scores") for p in r["players"])
+
+    return rounds
+
+
+def _parse_player_row(tr) -> dict:
+    link = tr.find("a")
+    player_text = link.get_text(strip=True) if link else ""
+    hc_match = re.search(r"\((\+?\d+)\)", player_text)
+    if hc_match:
+        raw = hc_match.group(1)
+        handicap = -int(raw[1:]) if raw.startswith("+") else int(raw)
+    else:
+        handicap = None
+    name = re.sub(r"\s*\(\+?\d+\)", "", player_text).strip()
+
+    score_boxes = tr.find_all("span", class_="score_box")
+    holes_gross = [int(sb.get_text(strip=True)) for sb in score_boxes]
+
+    hole_cells = tr.find_all("td", class_=re.compile(r"^hole\d+"))
+    strokes = []
+    for cell in hole_cells:
+        dots = cell.find("div", class_="handicap-dots")
+        strokes.append(1 if dots and "●" in dots.get_text() else 0)
+
+    def safe_int(td):
+        if td:
+            try: return int(td.get_text(strip=True))
+            except: return None
+        return None
+
+    front9 = safe_int(tr.find("td", class_="sum_front"))
+    back9  = safe_int(tr.find("td", class_="sum_back"))
+    gross  = (front9 + back9) if (front9 is not None and back9 is not None) else None
+    net_td = tr.find("td", class_="net")
+    net    = safe_int(net_td) if net_td else (gross - handicap if gross and handicap is not None else None)
+
+    holes_net = [g - s for g, s in zip(holes_gross, strokes)] if len(holes_gross) == 18 == len(strokes) else []
+
+    return {
+        "name": name, "handicap": handicap,
+        "holes_gross": holes_gross, "holes_net": holes_net,
+        "handicap_strokes": strokes,
+        "front9": front9, "back9": back9, "gross": gross, "net": net,
+        "has_scores": bool(holes_gross and gross and gross > 0),
+    }
+
+
+def _parse_score_cells(tr) -> list[int]:
+    scores = []
+    for td in tr.find_all("td"):
+        cls = " ".join(td.get("class", []))
+        if any(x in cls for x in ["name", "sum_front", "sum_back", "total", "net", "out_", "in_"]):
+            continue
+        try:
+            scores.append(int(td.get_text(strip=True)))
+        except:
+            pass
+    return scores[:18]
+
+
+def _derive_course_pars(net_holes: list, to_par_holes: list) -> list:
+    if len(net_holes) == 18 and len(to_par_holes) == 18:
+        return [n - t for n, t in zip(net_holes, to_par_holes)]
+    return []
+
+
+def _build_rounds(detail_rounds: list) -> dict:
+    """
+    Convert detail page rounds (most-recent first) into labelled R1/R2 dict.
+    net_total stored as to-par (gross net score - course par).
+    """
+    rounds_out = {}
+    label_num = 1
+    for r in reversed(detail_rounds):   # oldest first
+        if not r.get("completed"):
+            continue
+        label = f"R{label_num}"
+        label_num += 1
+
+        # Team net score per hole from the detail page
+        net_holes = r.get("team_net_per_hole", [])
+        to_par_holes = r.get("to_par_per_hole", [])
+        net_total_raw = sum(net_holes) if net_holes else None
+        net_to_par = sum(to_par_holes) if to_par_holes else (
+            (net_total_raw - COURSE_PAR) if net_total_raw else None
+        )
+
+        players = r.get("players", [])
+
+        rounds_out[label] = {
+            "date": r.get("date", ""),
+            "net_total": net_to_par,
+            "gross_total": None,
+            "scores": to_par_holes,        # per-hole to-par for hole analysis chart
+            "team_net_per_hole": net_holes,
+            "players": players,
+            "completed": True,
+        }
+    return rounds_out
 
 
 def _extract_teams_from_html(html: str) -> list[dict]:
@@ -347,41 +696,6 @@ def _parse_player_names(team_name: str) -> list[dict]:
     # Single player or couldn't split
     players.append({"name": team_name.strip(), "role": "A", "handicap": None})
     return players
-
-
-def _parse_score_cells(cells: list[str]) -> dict:
-    """
-    Map score cells into rounds dict.
-    cells may be: [r1_net, r1_gross, r2_net, r2_gross, total] or similar.
-    We store whatever we can and label generically.
-    """
-    rounds = {}
-
-    def try_int(v: str):
-        v = v.strip().replace("+", "").replace("E", "0")
-        try:
-            return int(v)
-        except ValueError:
-            return None
-
-    if not cells:
-        return rounds
-
-    # Map cells to round data based on count
-    if len(cells) == 1:
-        rounds["R1"] = {"net_total": try_int(cells[0]), "gross_total": None, "scores": []}
-    elif len(cells) == 2:
-        rounds["R1"] = {"net_total": try_int(cells[0]), "gross_total": try_int(cells[1]), "scores": []}
-    elif len(cells) == 3:
-        rounds["R1"] = {"net_total": try_int(cells[0]), "gross_total": try_int(cells[1]), "scores": []}
-        rounds["R2"] = {"net_total": try_int(cells[2]), "gross_total": None, "scores": []}
-    elif len(cells) >= 4:
-        rounds["R1"] = {"net_total": try_int(cells[0]), "gross_total": try_int(cells[1]), "scores": []}
-        rounds["R2"] = {"net_total": try_int(cells[2]), "gross_total": try_int(cells[3]), "scores": []}
-        if len(cells) >= 5:
-            rounds["total_net"] = try_int(cells[4])
-
-    return rounds
 
 
 def _extract_roster(html: str) -> list[dict]:
@@ -602,6 +916,8 @@ if __name__ == "__main__":
         "name": "Rocky Bayou Deep Freeze 2026",
         "ggid": sys.argv[1] if len(sys.argv) > 1 else "DF2026",
         "slug": "df2026",
+        "results_page_url": "https://www.golfgenius.com/pages/12437492655942813923",
+        "tournament_spec_id": "12437492840592853476",
         "tee_sheet_widget_url": (
             "https://www.golfgenius.com/leagues/12437492516591258004"
             "/widgets/next_round?page_id=12437492657117219044&shared=false"

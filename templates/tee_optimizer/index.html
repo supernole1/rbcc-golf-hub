@@ -1,0 +1,322 @@
+{% extends "base.html" %}
+
+{% block title %}Tee Sheet Optimizer — RBCC Golf Hub{% endblock %}
+
+{% block extra_head %}
+<style>
+  /* Group card accent colours cycling through 8 colours */
+  .group-card { border-top: 4px solid var(--accent); }
+  .group-card:nth-child(8n+1) { --accent: #0d6efd; }
+  .group-card:nth-child(8n+2) { --accent: #198754; }
+  .group-card:nth-child(8n+3) { --accent: #dc3545; }
+  .group-card:nth-child(8n+4) { --accent: #fd7e14; }
+  .group-card:nth-child(8n+5) { --accent: #6f42c1; }
+  .group-card:nth-child(8n+6) { --accent: #0dcaf0; }
+  .group-card:nth-child(8n+7) { --accent: #ffc107; }
+  .group-card:nth-child(8n+0) { --accent: #20c997; }
+
+  .combined-hi {
+    font-size: 2rem;
+    font-weight: 800;
+    line-height: 1;
+    color: var(--accent, #0d6efd);
+  }
+  .combined-label {
+    font-size: .7rem;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: #6c757d;
+  }
+  .avg-hi-badge {
+    font-size: .85rem;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 99px;
+    background: rgba(0,0,0,.06);
+  }
+  .player-hi {
+    font-size: .8rem;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: rgba(13,110,253,.08);
+    color: #0d6efd;
+  }
+  .unknown-hi { color: #adb5bd; font-size: .8rem; }
+  .spread-good { color: #198754; font-weight: 700; }
+  .spread-warn { color: #fd7e14; font-weight: 700; }
+  .spread-bad  { color: #dc3545; font-weight: 700; }
+  /* Plus-handicap (better than scratch) gets a gold accent */
+  .player-hi-plus { background: rgba(253,193,7,.15); color: #b45309; border: 1px solid rgba(253,193,7,.4); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+  <div>
+    <h4 class="mb-0 fw-bold">⛳ Tee Sheet Optimizer</h4>
+    {% if data %}
+    <p class="mb-0 text-muted small">
+      {{ data.round_label }}
+      &nbsp;·&nbsp; {{ data.player_count }} players
+      &nbsp;·&nbsp; Last scraped: {{ data.scraped_at[:10] }}
+    </p>
+    {% endif %}
+  </div>
+  <a href="{{ url_for('index') }}" class="btn btn-sm btn-outline-secondary">← Home</a>
+</div>
+
+<!-- ── Scrape control ─────────────────────────────────────────────────────── -->
+<div class="card mb-4">
+  <div class="card-header fw-semibold">Pull Tee Sheet from Golf Genius</div>
+  <div class="card-body">
+    <p class="text-muted small mb-2">
+      Navigates <strong>RUMBLERS → Tee Sheets</strong> to read the upcoming round,
+      then <strong>Tee Sheets → Players</strong> for handicap indexes (single table pass — fast).
+    </p>
+    <button id="scrapeBtn" class="btn btn-success" onclick="startScrape()">
+      <i class="bi bi-cloud-download-fill me-1"></i> Scrape Tee Sheet
+    </button>
+    <span class="text-muted small ms-3">~1–2 minutes</span>
+
+    <div id="scrapeBox" class="d-none mt-3">
+      <div class="d-flex align-items-center gap-3 mb-2">
+        <div class="spinner-border text-success" role="status" style="width:1.4rem;height:1.4rem">
+          <span class="visually-hidden">Loading…</span>
+        </div>
+        <span id="scrapeMsg" class="fw-semibold text-success small"></span>
+      </div>
+      <div class="progress mb-2" style="height:6px">
+        <div id="scrapeBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success"
+             style="width:0%"></div>
+      </div>
+      <div id="scrapeLog" class="text-muted" style="font-size:.75rem;max-height:100px;overflow-y:auto"></div>
+    </div>
+    <div id="scrapeWarnings" class="mt-2"></div>
+  </div>
+</div>
+
+{% if data and data.players %}
+
+<!-- ── Group size + spread ────────────────────────────────────────────────── -->
+<div class="card mb-4">
+  <div class="card-body py-2 d-flex align-items-center gap-3 flex-wrap">
+    <span class="fw-semibold">Group size:</span>
+    {% for sz in [2, 3, 4, 5] %}
+    <a href="{{ url_for('to_index', group_size=sz) }}"
+       class="btn btn-sm {% if group_size == sz %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+      {{ sz }}-some
+    </a>
+    {% endfor %}
+    {% if spread is not none %}
+    <span class="ms-auto text-muted small">
+      Avg&nbsp;HI spread across groups:
+      <span class="{% if spread <= 1.0 %}spread-good{% elif spread <= 2.5 %}spread-warn{% else %}spread-bad{% endif %}">
+        {{ spread }}
+      </span>
+      <i class="bi bi-info-circle ms-1" data-bs-toggle="tooltip"
+         title="Max avg HI minus min avg HI. Lower = more balanced groups."></i>
+    </span>
+    {% endif %}
+  </div>
+</div>
+
+<!-- ── Optimized groups ───────────────────────────────────────────────────── -->
+<h5 class="fw-bold mb-3">
+  Optimized {{ group_size }}-Somes
+  <span class="badge bg-secondary ms-1">{{ groups | length }}</span>
+</h5>
+
+<div class="row g-3 mb-4">
+{% for group in groups %}
+<div class="col-12 col-sm-6 col-xl-4">
+  <div class="card group-card h-100 shadow-sm">
+
+    <!-- Card header: group number + combined HI stats -->
+    <div class="card-header bg-white border-bottom py-2">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="fw-bold">Group {{ group.group_num }}</div>
+          {% if group.has_unknown_hi %}
+          <div class="text-muted" style="font-size:.7rem;">* some HI unknown</div>
+          {% endif %}
+        </div>
+        {% if group.total_hi is not none %}
+        <div class="d-flex gap-3 align-items-end text-end">
+          <div>
+            <div class="combined-hi">{{ group.total_hi }}</div>
+            <div class="combined-label">Combined HI</div>
+          </div>
+          <div>
+            <div class="fw-semibold text-muted" style="font-size:1.1rem;">{{ group.avg_hi | hi_display }}</div>
+            <div class="combined-label">Avg HI</div>
+          </div>
+        </div>
+        {% else %}
+        <span class="text-muted small">No HI data</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Player rows -->
+    <ul class="list-group list-group-flush">
+      {% for p in group.players %}
+      <li class="list-group-item d-flex justify-content-between align-items-center py-2"
+          style="font-size:.9rem;">
+        <span>
+          {{ p.name }}
+          {% if p.tee_time %}
+            <span class="text-muted small ms-1">{{ p.tee_time }}</span>
+          {% endif %}
+        </span>
+        {% if p.handicap_index is not none %}
+          <span class="player-hi {% if p.handicap_index < 0 %}player-hi-plus{% endif %}">
+            {{ p.handicap_index | hi_display }}
+          </span>
+        {% else %}
+          <span class="unknown-hi">—</span>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+
+  </div>
+</div>
+{% endfor %}
+</div>
+
+<!-- ── Summary comparison bar ────────────────────────────────────────────── -->
+{% set _avgs = groups | selectattr('avg_hi') | map(attribute='avg_hi') | list %}
+{% if _avgs | length > 1 %}
+<div class="card mb-4">
+  <div class="card-header fw-semibold">Group Balance — Combined HI Comparison</div>
+  <div class="card-body py-2">
+    {% set _max_total = groups | selectattr('total_hi') | map(attribute='total_hi') | max %}
+    {% for group in groups %}
+    {% if group.total_hi is not none %}
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <div style="width:5rem;font-size:.85rem;" class="text-end fw-semibold">Group {{ group.group_num }}</div>
+      <div class="flex-grow-1">
+        <div class="progress" style="height:22px;border-radius:4px;">
+          <div class="progress-bar" role="progressbar"
+               style="width:{{ ((group.total_hi / _max_total) * 100) | round(1) }}%;font-size:.8rem;font-weight:600;">
+            {{ group.total_hi }}
+          </div>
+        </div>
+      </div>
+      <div style="width:4.5rem;font-size:.8rem;" class="text-muted">avg {{ group.avg_hi }}</div>
+    </div>
+    {% endif %}
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<!-- ── All players table ──────────────────────────────────────────────────── -->
+<div class="card mb-4">
+  <div class="card-header fw-semibold d-flex justify-content-between align-items-center">
+    All Tee Sheet Players
+    <span class="badge bg-secondary">{{ data.player_count }}</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-sm table-hover mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>#</th>
+            <th>Name</th>
+            <th>Tee Time</th>
+            <th>Handicap Index</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in data.players | sort(attribute='handicap_index', reverse=False) %}
+          <tr>
+            <td class="text-muted">{{ loop.index }}</td>
+            <td>{{ p.name }}</td>
+            <td class="text-muted">{{ p.tee_time or '—' }}</td>
+            <td>
+              {% if p.handicap_index is not none %}
+                <span class="player-hi {% if p.handicap_index < 0 %}player-hi-plus{% endif %}">
+                  {{ p.handicap_index | hi_display }}
+                </span>
+              {% else %}
+                <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{% else %}
+<div class="alert alert-info">
+  No tee sheet data yet. Click <strong>Scrape Tee Sheet</strong> above to pull
+  the upcoming round from Golf Genius.
+</div>
+{% endif %}
+
+{% endblock %}
+
+
+{% block extra_scripts %}
+<script>
+function startScrape() {
+  document.getElementById('scrapeBtn').disabled = true;
+  document.getElementById('scrapeBox').classList.remove('d-none');
+  const msg  = document.getElementById('scrapeMsg');
+  const bar  = document.getElementById('scrapeBar');
+  const log  = document.getElementById('scrapeLog');
+  const warn = document.getElementById('scrapeWarnings');
+
+  const es = new EventSource("{{ url_for('to_scrape_stream') }}");
+
+  es.onmessage = function(e) {
+    const ev = JSON.parse(e.data);
+
+    if (ev.type === 'status') {
+      msg.textContent = ev.message;
+      const li = document.createElement('div');
+      li.textContent = ev.message;
+      log.prepend(li);
+      // Advance bar in rough thirds
+      const pct = parseInt(bar.style.width) || 0;
+      if (pct < 90) bar.style.width = (pct + 15) + '%';
+    }
+
+    if (ev.type === 'player') {
+      msg.textContent = ev.message;
+      if (ev.total)
+        bar.style.width = Math.round((ev.current / ev.total) * 100) + '%';
+    }
+
+    if (ev.type === 'warning') {
+      const d = document.createElement('div');
+      d.className = 'alert alert-warning py-1 px-2 mt-1 small';
+      d.textContent = ev.message;
+      warn.appendChild(d);
+    }
+
+    if (ev.type === 'complete') {
+      bar.style.width = '100%';
+      bar.classList.remove('progress-bar-animated');
+      msg.textContent = ev.message;
+      es.close();
+      setTimeout(() => location.reload(), 1000);
+    }
+
+    if (ev.type === 'fatal_error') {
+      bar.classList.add('bg-danger');
+      bar.classList.remove('progress-bar-animated');
+      msg.textContent = 'Error: ' + ev.error;
+      msg.classList.replace('text-success', 'text-danger');
+      es.close();
+      document.getElementById('scrapeBtn').disabled = false;
+    }
+  };
+}
+</script>
+{% endblock %}

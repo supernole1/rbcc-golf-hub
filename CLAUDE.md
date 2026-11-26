@@ -3,16 +3,19 @@
 > Wheel bet functionality was ported from `../golf-genius-wheel-bet/` — that project's CLAUDE.md has full historical context.
 
 ## Project Overview
-Flask app for Rocky Bayou CC members. Tournament dashboards + Wheel Bet calculator/history.
+Flask app for Rocky Bayou CC members. Tournament dashboards + Wheel Bet calculator/history + Tee Sheet Optimizer.
 Run with `run.bat` on Windows or `flask run --host=0.0.0.0 --port=5000`.
 
 ## Key Files
 - `app.py` — all Flask routes and helpers
 - `calculators/wheel_bet.py` — wheel bet computation logic (ported from `../golf-genius-wheel-bet/calculator.py`)
 - `scrapers/wheel_bet_scraper.py` — Playwright scraper for GolfGenius wheel bet rounds
+- `scrapers/tee_optimizer_scraper.py` — Playwright scraper for tee sheet + player handicap indexes
 - `data/wheel_bet/scores_<round_id>.json` — cached round data (list of player dicts)
+- `data/tee_optimizer/tee_sheet.json` — cached tee sheet with player HIs
 - `templates/wheel_bet/` — wheel bet templates
 - `templates/tournaments/` — tournament dashboard templates
+- `templates/tee_optimizer/index.html` — tee sheet optimizer template
 
 ---
 
@@ -62,6 +65,64 @@ Add new entries to `PLAYER_ALIASES` when new duplicates appear.
   - Min-rounds slider filters client-side; re-renders via `renderRankings()` JS
   - Players with any `None` hole score excluded via `_valid()` guard
   - Data: `NET_RANKING`, `GROSS_RANKING`, `NET_BEST_ROUNDS`, `GROSS_BEST_ROUNDS` JSON arrays
+
+---
+
+## Tee Sheet Optimizer (`/tee-optimizer/`)
+
+Scrapes the upcoming RUMBLERS tee sheet and optimizes foursomes by handicap index.
+
+### Scraper: `scrapers/tee_optimizer_scraper.py`
+**Navigation**: RUMBLERS GGID page uses a **hover dropdown** for "Tee Sheets" — must dispatch `mouseover`/`mouseenter` events AND use Playwright's native `.hover()` before clicking sub-items. Direct JS click does not open the dropdown.
+
+**Phase 1 — Tee Sheet**: hover "Tee Sheets" → click "Tee Sheets"
+- Loads in an iframe (`iframe.page-iframe`) — extract `src` and `page.goto()` into it directly
+- Table structure: each row = one foursome, each `<td>` = one player handle
+- First cell may be a tee time (matches `^\d{1,2}:\d{2}`) — skip it if so
+
+**Phase 2 — Player HIs**: hover "Tee Sheets" → click "Players"
+- Also loads in iframe; navigate into it the same way
+- Table has exactly **two columns**: `Handle | H.I.`
+- Confirmed selector: `tr[role="row"]` → `cells[0]` = name link, `cells[1]` = HI value
+- Extract ALL player HIs in a **single table pass** — no per-player page clicking needed
+- ~130 players total in the league
+
+### Handicap Index convention ⚠️
+GolfGenius displays plus-handicap players with a leading `+`, e.g. `+1.5`.
+In WHS, `+1.5` means **1.5 strokes better than scratch** — mathematically **lower/better** than 0.
+
+- Store in JSON as **negative**: `+1.5` → `-1.5`, `+0.5` → `-0.5`
+- Display back with `hi_display` Jinja2 filter: `-1.5` → `"+1.5"`, `12.8` → `"12.8"`
+- The snake-draft sort (ascending) then correctly puts plus-handicap players first
+
+Known plus-handicap players in the league: Chubbs (+1.5), Braswell (+1.2), Olson J (+0.5), Poate P (+2.7).
+
+### Data file: `data/tee_optimizer/tee_sheet.json`
+```json
+{"round_label": "Fri April 3 11:31 (Fri, April 3)", "scraped_at": "...",
+ "player_count": 36,
+ "players": [{"name": "Alford", "tee_time": "", "handicap_index": 12.8}, ...]}
+```
+Player handles match the GolfGenius "Handle" column exactly (nicknames, last names, or "Last, I" format).
+
+### Optimization algorithm: `_optimize_foursomes()` in `app.py`
+Snake-draft assignment after sorting by `handicap_index` ascending:
+- Sort players low→high (best→worst); plus-handicap negatives come first
+- Assign to `k = ceil(N / group_size)` groups in snake order: →→→ ←←← →→→ ...
+- Provably minimises avg-HI spread when N is divisible by group_size; near-optimal otherwise
+- Players with no HI appended round-robin at the end
+- Returns per-group: `avg_hi`, `total_hi` (sum), `hi_range` (max−min within group)
+
+Group size is configurable (2/3/4/5-some) via `?group_size=N` query param.
+
+### Template: `templates/tee_optimizer/index.html`
+- SSE scrape progress (same pattern as other scrapers)
+- Group size picker buttons
+- Avg HI spread indicator (colour-coded: ≤1.0 green, ≤2.5 orange, >2.5 red)
+- Group cards: large **Combined HI** (sum) + Avg HI in header; per-player HI badges
+- Plus-handicap players shown with gold badge
+- Group balance bar chart (horizontal bars proportional to combined HI)
+- Full player table sorted by HI ascending
 
 ---
 

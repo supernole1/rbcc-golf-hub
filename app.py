@@ -37,6 +37,11 @@ WB_DATA_DIR = Path(__file__).parent / "data" / "wheel_bet"
 # ---------------------------------------------------------------------------
 PS_DATA_FILE = Path(__file__).parent / "data" / "player_standings" / "standings.json"
 
+# ---------------------------------------------------------------------------
+# Tee Sheet Optimizer configuration
+# ---------------------------------------------------------------------------
+TO_DATA_FILE = Path(__file__).parent / "data" / "tee_optimizer" / "tee_sheet.json"
+
 PLAYER_ALIASES: dict[str, str] = {
     "Frederic": "Frederic, S",
     "Sharrow":  "Sharrow, C",
@@ -48,6 +53,10 @@ TOURNAMENTS = {
         "ggid": "DF2026",
         "slug": "df2026",
         "data_dir": "data/tournaments/df2026",
+        # Direct results page URL (GGID redirect lands on tee sheet, not results)
+        "results_page_url": "https://www.golfgenius.com/pages/12437492655942813923",
+        # Deep Freeze tournament spec ID (from the results widget iframe)
+        "tournament_spec_id": "12437492840592853476",
         "tee_sheet_widget_url": (
             "https://www.golfgenius.com/leagues/12437492516591258004"
             "/widgets/next_round?page_id=12437492657117219044&shared=false"
@@ -394,6 +403,24 @@ def tournament_status(slug: str):
 # ---------------------------------------------------------------------------
 # Template filters
 # ---------------------------------------------------------------------------
+
+@app.template_filter("hi_display")
+def hi_display(value):
+    """Format a handicap index for display.
+    Positive values (normal HI) → '12.8'
+    Negative values (plus-handicap, better than scratch) → '+1.5'
+    None → '—'
+    """
+    if value is None:
+        return "—"
+    try:
+        v = float(value)
+        if v < 0:
+            return f"+{abs(v):.1f}"
+        return f"{v:.1f}"
+    except (TypeError, ValueError):
+        return str(value)
+
 
 @app.template_filter("score_class")
 def score_class(value):
@@ -801,6 +828,134 @@ def ps_scrape_stream():
             q.put(event)
         try:
             asyncio.run(scrape_player_standings(on_progress))
+        except Exception as exc:
+            q.put({"type": "fatal_error", "error": str(exc)})
+
+    threading.Thread(target=run, daemon=True).start()
+
+    @stream_with_context
+    def generate():
+        while True:
+            event = q.get()
+            yield f"data: {json.dumps(event)}\n\n"
+            if event["type"] in ("complete", "fatal_error"):
+                break
+
+    return app.response_class(
+        generate(),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tee Sheet Optimizer helpers
+# ---------------------------------------------------------------------------
+
+def _optimize_foursomes(players: list[dict], group_size: int = 4) -> list[dict]:
+    """
+    Partition players into balanced groups using a snake-draft algorithm.
+
+    Players are sorted by handicap_index ascending (best = lowest first).
+    The snake draft provably minimises average-HI spread across groups when
+    N is divisible by group_size; it stays near-optimal for other cases.
+
+    Players with no HI are appended to groups last (in round-robin order).
+
+    Returns a list of group dicts:
+      {group_num, players, avg_hi, hi_range, has_unknown_hi}
+    """
+    with_hi    = [p for p in players if p.get("handicap_index") is not None]
+    without_hi = [p for p in players if p.get("handicap_index") is None]
+
+    with_hi.sort(key=lambda p: p["handicap_index"])
+
+    n = len(players)
+    k = max(1, (n + group_size - 1) // group_size)  # ceiling division → number of groups
+
+    groups: list[list[dict]] = [[] for _ in range(k)]
+
+    # Snake draft for players that have a handicap index
+    direction = 1
+    idx = 0
+    for player in with_hi:
+        groups[idx].append(player)
+        idx += direction
+        if idx >= k:
+            idx = k - 1
+            direction = -1
+        elif idx < 0:
+            idx = 0
+            direction = 1
+
+    # Append unknown-HI players round-robin
+    for i, player in enumerate(without_hi):
+        groups[i % k].append(player)
+
+    result = []
+    for i, grp in enumerate(groups):
+        his = [p["handicap_index"] for p in grp if p.get("handicap_index") is not None]
+        avg_hi   = round(sum(his) / len(his), 1) if his else None
+        total_hi = round(sum(his), 1) if his else None
+        hi_range = round(max(his) - min(his), 1) if len(his) > 1 else 0.0
+        result.append({
+            "group_num":      i + 1,
+            "players":        grp,
+            "avg_hi":         avg_hi,
+            "total_hi":       total_hi,
+            "hi_range":       hi_range,
+            "has_unknown_hi": any(p.get("handicap_index") is None for p in grp),
+        })
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Tee Sheet Optimizer routes
+# ---------------------------------------------------------------------------
+
+@app.route("/tee-optimizer/")
+def to_index():
+    data = None
+    groups = []
+    group_size = int(request.args.get("group_size", "4"))
+    if group_size not in (2, 3, 4, 5):
+        group_size = 4
+
+    if TO_DATA_FILE.exists():
+        try:
+            data = json.loads(TO_DATA_FILE.read_text())
+        except Exception:
+            data = None
+
+    if data and data.get("players"):
+        groups = _optimize_foursomes(data["players"], group_size)
+
+    # Spread stats
+    avgs = [g["avg_hi"] for g in groups if g["avg_hi"] is not None]
+    spread = round(max(avgs) - min(avgs), 1) if len(avgs) > 1 else 0.0
+
+    return render_template(
+        "tee_optimizer/index.html",
+        data=data,
+        groups=groups,
+        group_size=group_size,
+        spread=spread,
+    )
+
+
+@app.route("/tee-optimizer/scrape-stream")
+def to_scrape_stream():
+    import queue, threading
+    from flask import stream_with_context
+    from scrapers.tee_optimizer_scraper import scrape_tee_optimizer
+
+    q: queue.Queue = queue.Queue()
+
+    def run():
+        def on_progress(event):
+            q.put(event)
+        try:
+            asyncio.run(scrape_tee_optimizer(on_progress))
         except Exception as exc:
             q.put({"type": "fatal_error", "error": str(exc)})
 

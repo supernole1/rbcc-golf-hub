@@ -85,6 +85,14 @@
           </a>
         </li>
 
+        <!-- Tee Sheet Optimizer -->
+        <li class="nav-item">
+          <a class="nav-link {% if 'to_' in (request.endpoint or '') %}active{% endif %}"
+             href="{{ url_for('to_index') }}">
+            <i class="bi bi-grid-3x3-gap-fill me-1"></i>Tee Optimizer
+          </a>
+        </li>
+
         <!-- League Standings — disabled, Coming Soon -->
         <li class="nav-item"
             data-bs-toggle="tooltip"
